@@ -21,6 +21,7 @@ import android.util.Log
 import android.view.Surface
 import com.voyagersquare.videos8.gl.CameraUvTransform
 import com.voyagersquare.videos8.gl.EglCore
+import com.voyagersquare.videos8.gl.FilmGateCadence
 import com.voyagersquare.videos8.gl.Super8Renderer
 import com.voyagersquare.videos8.gl.Super8Shaders
 import com.voyagersquare.videos8.model.AudioMode
@@ -234,8 +235,9 @@ class Super8GalleryExporter(private val context: Context) {
             var inputDone = false
             var decoderDone = false
             val targetIntervalUs = 1_000_000L / params.fpsMode.fps
-            val targetIntervalNs = params.fpsMode.frameIntervalNs
-            var nextTargetPtsUs = 0L
+            val cadence = FilmGateCadence()
+            var firstSrcPtsUs = -1L
+            var lastEmittedPtsNs = -1L
             var emittedFrames = 0L
 
             fun drainEncoder(endOfStream: Boolean) {
@@ -290,7 +292,8 @@ class Super8GalleryExporter(private val context: Context) {
                 val outIdx = decoder.dequeueOutputBuffer(decInfo, 10_000)
                 if (outIdx >= 0) {
                     val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                    val shouldRender = decInfo.size > 0 && (emittedFrames == 0L || decInfo.presentationTimeUs >= nextTargetPtsUs - 8_000L)
+                    val srcPtsNs = decInfo.presentationTimeUs * 1000L
+                    val shouldRender = decInfo.size > 0 && cadence.shouldEmit(srcPtsNs, params.fpsMode.fps)
 
                     synchronized(frameSyncLock) {
                         frameAvailable = false
@@ -322,16 +325,22 @@ class Super8GalleryExporter(private val context: Context) {
                                 )
                             }
 
+                            if (firstSrcPtsUs < 0L) {
+                                firstSrcPtsUs = decInfo.presentationTimeUs
+                            }
+                            val relPtsNs = ((decInfo.presentationTimeUs - firstSrcPtsUs).coerceAtLeast(0L)) * 1000L
+                            val ptsNs = if (emittedFrames == 0L) 0L else maxOf(relPtsNs, lastEmittedPtsNs + 1_000_000L)
+                            lastEmittedPtsNs = ptsNs
+
                             glPipe.renderFrame(
                                 stMatrix = stMatrix,
                                 cropMatrix = cropMatrix!!,
                                 params = params,
                                 filmFrameIndex = emittedFrames + 1L
                             )
-                            eglCore.setPresentationTime(encoderEglSurface, emittedFrames * targetIntervalNs)
+                            eglCore.setPresentationTime(encoderEglSurface, ptsNs)
                             eglCore.swapBuffers(encoderEglSurface)
                             emittedFrames++
-                            nextTargetPtsUs = decInfo.presentationTimeUs + targetIntervalUs
 
                             drainEncoder(false)
                             val pct = (10 + ((decInfo.presentationTimeUs * 82L) / durationUs).toInt()).coerceIn(10, 92)
@@ -348,7 +357,7 @@ class Super8GalleryExporter(private val context: Context) {
             if (!cancelled.get() && emittedFrames > 0L) {
                 drainEncoder(true)
 
-                // Copy audio track (either direct AAC passthrough or pre-processed vintage magnetic stripe)
+                // Copy audio track matched cleanly to the exact video end timestamp
                 if (muxerStarted && audioTrackOut >= 0) {
                     onProgress(95)
                     val audioExtractor = MediaExtractor()
@@ -362,7 +371,7 @@ class Super8GalleryExporter(private val context: Context) {
                         }
                         val copyBuf = ByteBuffer.allocate(65536)
                         val audioInfo = MediaCodec.BufferInfo()
-                        val maxAudioPtsUs = emittedFrames * targetIntervalUs
+                        val maxAudioPtsUs = (lastEmittedPtsNs / 1000L) + targetIntervalUs
                         while (!cancelled.get()) {
                             val sz = audioExtractor.readSampleData(copyBuf, 0)
                             if (sz < 0) break

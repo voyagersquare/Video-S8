@@ -145,9 +145,11 @@ class Super8Renderer(
     private var lastStRot90 = false
     private var lastStMirrored = false
 
+    private val filmGateCadence = FilmGateCadence()
     private var filmFrameIndex = 0L
-    private var lastFilmTickNs = 0L
     private var recordingFrameCount = 0L
+    private var recordingStartNs = 0L
+    private var lastEncodedPtsNs = -1L
     private var released = false
 
     fun initialize() {
@@ -221,7 +223,9 @@ class Super8Renderer(
             }
             encoderEglSurface = core.createWindowSurface(encoderSurface)
             recordingFrameCount = 0L
-            lastFilmTickNs = 0L
+            recordingStartNs = 0L
+            lastEncodedPtsNs = -1L
+            filmGateCadence.reset()
             isRecording = true
             onStarted()
         }
@@ -315,18 +319,11 @@ class Super8Renderer(
 
         val nowNs = SystemClock.elapsedRealtimeNanos()
         val p = params
-        val intervalNs = p.fpsMode.frameIntervalNs
 
-        val shouldEmitFilmFrame = if (lastFilmTickNs == 0L) {
-            true
-        } else {
-            (nowNs - lastFilmTickNs) >= (intervalNs - 3_000_000L)
-        }
-        if (!shouldEmitFilmFrame) {
+        if (!filmGateCadence.shouldEmit(nowNs, p.fpsMode.fps)) {
             return
         }
 
-        lastFilmTickNs = nowNs
         filmFrameIndex++
 
         // Render Passes 1A, 1B (into 3-frame ring buffer), 2A, 2B
@@ -343,7 +340,12 @@ class Super8Renderer(
         if (isRecording && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
             core.makeCurrent(encoderEglSurface)
             renderFilmGradePass(p, prevTex, currTex, nextTex, RENDER_WIDTH, RENDER_HEIGHT)
-            val ptsNs = recordingFrameCount * intervalNs
+            if (recordingStartNs == 0L) {
+                recordingStartNs = nowNs
+            }
+            val elapsedNs = (nowNs - recordingStartNs).coerceAtLeast(0L)
+            val ptsNs = if (recordingFrameCount == 0L) 0L else maxOf(elapsedNs, lastEncodedPtsNs + 1_000_000L)
+            lastEncodedPtsNs = ptsNs
             core.setPresentationTime(encoderEglSurface, ptsNs)
             core.swapBuffers(encoderEglSurface)
             recordingFrameCount++

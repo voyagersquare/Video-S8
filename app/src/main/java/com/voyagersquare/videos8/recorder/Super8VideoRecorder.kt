@@ -335,6 +335,8 @@ class Super8VideoRecorder(private val context: Context) {
         val pcmChunk = ByteArray(2048)
         val info = MediaCodec.BufferInfo()
         var totalSamplesRead = 0L
+        var firstWrittenAudioPtsUs = -1L
+        var lastWrittenAudioPtsUs = -1L
         var eosQueued = false
 
         while (true) {
@@ -387,6 +389,15 @@ class Super8VideoRecorder(private val context: Context) {
                     outBuf.limit(info.offset + info.size)
                     synchronized(muxerLock) {
                         if (muxerStarted && audioTrackIndex >= 0) {
+                            if (firstWrittenAudioPtsUs < 0L) {
+                                firstWrittenAudioPtsUs = info.presentationTimeUs
+                            }
+                            var normPts = (info.presentationTimeUs - firstWrittenAudioPtsUs).coerceAtLeast(0L)
+                            if (normPts <= lastWrittenAudioPtsUs) {
+                                normPts = lastWrittenAudioPtsUs + 1L
+                            }
+                            lastWrittenAudioPtsUs = normPts
+                            info.presentationTimeUs = normPts
                             muxer?.writeSampleData(audioTrackIndex, outBuf, info)
                         }
                     }
