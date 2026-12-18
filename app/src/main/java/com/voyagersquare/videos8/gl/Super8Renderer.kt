@@ -148,6 +148,21 @@ class Super8Renderer(
         params = newParams
     }
 
+    @Volatile
+    private var geomBufferW = RENDER_WIDTH
+    @Volatile
+    private var geomBufferH = RENDER_HEIGHT
+    @Volatile
+    private var geomSensorOrientation = 90
+    @Volatile
+    private var geomDisplayRotation = 0
+    @Volatile
+    private var geomIsFrontCamera = false
+    @Volatile
+    private var geomDirty = true
+    private var lastStRot90 = false
+    private var lastStMirrored = false
+
     fun updateCameraGeometry(
         bufferWidth: Int,
         bufferHeight: Int,
@@ -155,14 +170,12 @@ class Super8Renderer(
         displayRotationDegrees: Int,
         isFrontCamera: Boolean
     ) {
-        cropMatrix = CameraUvTransform.buildCenterCropMatrix(
-            bufferWidth = bufferWidth,
-            bufferHeight = bufferHeight,
-            sensorOrientation = sensorOrientation,
-            displayRotationDegrees = displayRotationDegrees,
-            isFrontCamera = isFrontCamera,
-            outputAspect = CameraUvTransform.TARGET_ASPECT
-        )
+        geomBufferW = bufferWidth
+        geomBufferH = bufferHeight
+        geomSensorOrientation = sensorOrientation
+        geomDisplayRotation = displayRotationDegrees
+        geomIsFrontCamera = isFrontCamera
+        geomDirty = true
     }
 
     fun setPreviewSurface(surface: Surface?, width: Int, height: Int) {
@@ -271,6 +284,24 @@ class Super8Renderer(
         core.makeCurrent(targetSurface)
         st.updateTexImage()
         st.getTransformMatrix(stMatrix)
+
+        val stRot90 = CameraUvTransform.isStMatrixRotated90(stMatrix)
+        val stMirrored = CameraUvTransform.isStMatrixMirrored(stMatrix)
+        if (geomDirty || stRot90 != lastStRot90 || stMirrored != lastStMirrored) {
+            lastStRot90 = stRot90
+            lastStMirrored = stMirrored
+            geomDirty = false
+            cropMatrix = CameraUvTransform.buildCenterCropMatrix(
+                bufferWidth = geomBufferW,
+                bufferHeight = geomBufferH,
+                sensorOrientation = geomSensorOrientation,
+                displayRotationDegrees = geomDisplayRotation,
+                isFrontCamera = geomIsFrontCamera,
+                outputAspect = CameraUvTransform.TARGET_ASPECT,
+                stMatrix = stMatrix
+            )
+            Log.i(TAG, "Updated UV cropMatrix: buf=${geomBufferW}x${geomBufferH} sensor=$geomSensorOrientation front=$geomIsFrontCamera stRot90=$stRot90 stMirrored=$stMirrored")
+        }
 
         val nowNs = SystemClock.elapsedRealtimeNanos()
         val p = params

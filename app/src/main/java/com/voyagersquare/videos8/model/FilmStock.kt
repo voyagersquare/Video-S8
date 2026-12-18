@@ -95,7 +95,7 @@ enum class FilmStock(
         id = 2,
         code = "200T NY",
         displayName = "Vision3 NY",
-        subtitle = "Moderni urbani Super 8 • Duboke crne, topla halacija",
+        subtitle = "Moderni Super 8 • Duboke crne, topla halacija",
         blackFloor = 0.014f,
         whiteCeiling = 0.86f,
         contrast = 1.16f,
