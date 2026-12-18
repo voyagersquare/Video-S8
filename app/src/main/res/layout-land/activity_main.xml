@@ -1,0 +1,647 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/s8_body_bg">
+
+    <!-- Full-Height 4:3 Super 8 Cine Monitor Viewfinder on the Left -->
+    <FrameLayout
+        android:id="@+id/viewfinderBezel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginVertical="6dp"
+        android:layout_marginStart="10dp"
+        android:background="@color/s8_viewfinder_frame"
+        android:padding="2dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="W,4:3"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <TextureView
+            android:id="@+id/viewfinderTexture"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <View
+            android:id="@+id/focusReticle"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_focus_reticle"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvLockBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="8dp"
+            android:background="#BB2A2116"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:text="AE/AF LOCK"
+            android:textColor="@color/s8_amber"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvViewfinderBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="8dp"
+            android:background="#880C0C0E"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:text="1440×1080 • 4:3 • 1.0x"
+            android:textColor="@color/s8_text_primary"
+            android:textSize="10sp" />
+    </FrameLayout>
+
+    <!-- Right-Side Compact Super 8 Camera Telemetry & Controls Deck -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/viewfinderBezel"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvBrand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.12"
+                android:text="SUPER 8"
+                android:textColor="@color/s8_amber"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <View
+                android:id="@+id/viewTallyDot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_tally_dot"
+                android:visibility="invisible" />
+
+            <TextView
+                android:id="@+id/tvTimecode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:fontFamily="monospace"
+                android:text="00:00"
+                android:textColor="@color/s8_text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCartridgeFt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="50.0 FT"
+                android:textColor="@color/s8_text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnFps"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_active"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="@string/fps_18"
+                android:textColor="@color/s8_amber"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnGateMode"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1.1"
+                android:background="@drawable/bg_pill_active"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="@string/gate_overscan"
+                android:textColor="@color/s8_amber"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnAudioMode"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="0.9"
+                android:background="@drawable/bg_pill_active"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="@string/audio_vintage"
+                android:textColor="@color/s8_amber"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnAeAfLock"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="3dp"
+                android:layout_weight="0.85"
+                android:background="@drawable/bg_pill_inactive"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="@string/ae_af_auto"
+                android:textColor="@color/s8_text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvStockSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="500T/7219 • Meka plastična optika"
+            android:textColor="@color/s8_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- Scrollable Middle Controls in Landscape Side Panel -->
+    <ScrollView
+        android:id="@+id/controlsScroll"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:overScrollMode="never"
+        android:scrollbars="none"
+        app:layout_constraintBottom_toTopOf="@id/bottomDeck"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/viewfinderBezel"
+        app:layout_constraintTop_toBottomOf="@id/topBar">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingBottom="6dp">
+
+            <!-- 4 Film Stocks -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnStockK76"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="3dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_inactive"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="@string/stock_k76"
+                    android:textColor="@color/s8_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnStockV50d"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginHorizontal="2dp"
+                    android:layout_weight="0.85"
+                    android:background="@drawable/bg_pill_inactive"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="@string/stock_v50d"
+                    android:textColor="@color/s8_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnStockV200Ny"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginHorizontal="2dp"
+                    android:layout_weight="1.05"
+                    android:background="@drawable/bg_pill_inactive"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="@string/stock_v200ny"
+                    android:textColor="@color/s8_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnStockV500t"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_weight="0.9"
+                    android:background="@drawable/bg_pill_active"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="@string/stock_v500t"
+                    android:textColor="@color/s8_amber"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Compact Zoom Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_panel_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp">
+
+                <TextView
+                    android:id="@+id/btnZoomWide"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="4dp"
+                    android:text="W"
+                    android:textColor="@color/s8_amber"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/seekZoom"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="100"
+                    android:progress="15"
+                    android:progressTint="@color/s8_amber"
+                    android:thumbTint="@color/s8_text_primary" />
+
+                <TextView
+                    android:id="@+id/btnZoomTele"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="4dp"
+                    android:text="T"
+                    android:textColor="@color/s8_amber"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnZoom1x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_pill_inactive"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:paddingHorizontal="6dp"
+                    android:text="1.0x"
+                    android:textColor="@color/s8_text_primary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <!-- Collapsible Optics & Film Tuning Drawer -->
+            <LinearLayout
+                android:id="@+id/panelOpticsTune"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_panel_card"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="@string/tune_optics"
+                        android:textColor="@color/s8_amber"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnResetPreset"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:fontFamily="monospace"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="3dp"
+                        android:text="@string/btn_reset"
+                        android:textColor="@color/s8_text_secondary"
+                        android:textSize="9sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_grain" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekGrain" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvGrainVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="78%" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_softness" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekSoftness" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvSoftnessVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="80%" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_halation" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekHalation" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvHalationVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="76%" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_weave" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekWeave" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvWeaveVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="72%" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_dust" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekDust" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvDustVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="16%" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="106dp" android:layout_height="wrap_content" android:text="@string/label_ev" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <SeekBar android:id="@+id/seekEv" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="40" android:progress="20" android:progressTint="@color/s8_amber" android:thumbTint="@color/s8_text_primary" />
+                    <TextView android:id="@+id/tvEvVal" android:layout_width="34dp" android:layout_height="wrap_content" android:fontFamily="monospace" android:gravity="end" android:text="+0.0" android:textColor="@color/s8_text_secondary" android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/label_motor_sound" android:textColor="@color/s8_text_primary" android:textSize="11sp" />
+                    <TextView android:id="@+id/btnMotorSound" android:layout_width="60dp" android:layout_height="26dp" android:background="@drawable/bg_pill_active" android:fontFamily="monospace" android:gravity="center" android:text="@string/motor_on" android:textColor="@color/s8_amber" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Bottom-Right Shutter & Action Deck in Landscape -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/bottomDeck"
+        android:layout_width="0dp"
+        android:layout_height="84dp"
+        android:background="@color/s8_panel_bg"
+        android:paddingHorizontal="10dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/viewfinderBezel">
+
+        <ImageButton
+            android:id="@+id/btnGallery"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:contentDescription="Galerija"
+            android:padding="9dp"
+            android:src="@drawable/ic_gallery"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <ImageButton
+            android:id="@+id/btnImportVideo"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:contentDescription="Uvezi video iz Galerije"
+            android:padding="9dp"
+            android:src="@drawable/ic_import_video"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toEndOf="@id/btnGallery"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <FrameLayout
+            android:id="@+id/btnRecord"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_rec_ring"
+            android:clickable="true"
+            android:contentDescription="Snimi Super 8 video"
+            android:focusable="true"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <View
+                android:id="@+id/viewRecordCore"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_rec_dot_idle" />
+        </FrameLayout>
+
+        <ImageButton
+            android:id="@+id/btnToggleTune"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:contentDescription="Optika i film"
+            android:padding="9dp"
+            android:src="@drawable/ic_tune"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btnFlipCamera"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <ImageButton
+            android:id="@+id/btnFlipCamera"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:contentDescription="Promijeni kameru"
+            android:padding="9dp"
+            android:src="@drawable/ic_flip_camera"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Gallery Video Conversion Progress Overlay -->
+    <LinearLayout
+        android:id="@+id/exportOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="#E80C0C0E"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.1"
+            android:text="@string/export_title"
+            android:textColor="@color/s8_amber"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvExportStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="0%"
+            android:textColor="@color/s8_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/progressExport"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="240dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:max="100"
+            android:progressTint="@color/s8_amber" />
+
+        <TextView
+            android:id="@+id/btnCancelExport"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:paddingHorizontal="20dp"
+            android:text="@string/export_cancel"
+            android:textColor="@color/s8_text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Permission Overlay -->
+    <LinearLayout
+        android:id="@+id/permissionOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="#EE0C0C0E"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="VIDEO S8"
+            android:textColor="@color/s8_amber"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="@string/perm_camera_needed"
+            android:textColor="@color/s8_text_primary"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnGrantPermission"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:backgroundTint="@color/s8_amber"
+            android:text="@string/perm_grant"
+            android:textColor="@color/s8_body_bg" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

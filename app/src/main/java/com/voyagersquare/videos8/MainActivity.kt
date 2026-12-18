@@ -3,7 +3,9 @@ package com.voyagersquare.videos8
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Bundle
@@ -34,6 +36,9 @@ import com.voyagersquare.videos8.model.FilmStock
 import com.voyagersquare.videos8.model.FrameRateMode
 import com.voyagersquare.videos8.model.GateFrameMode
 import com.voyagersquare.videos8.model.Super8Params
+import com.voyagersquare.videos8.model.Super8SessionState
+import com.voyagersquare.videos8.recorder.Super8GalleryExporter
+import com.voyagersquare.videos8.recorder.Super8MotorSoundPlayer
 import com.voyagersquare.videos8.recorder.Super8VideoRecorder
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -46,20 +51,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var renderer: Super8Renderer
     private lateinit var cameraController: Super8CameraController
     private lateinit var videoRecorder: Super8VideoRecorder
+    private lateinit var motorSoundPlayer: Super8MotorSoundPlayer
+
+    private var activeExporter: Super8GalleryExporter? = null
+    private var isExporting = false
 
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private var previewSurface: Surface? = null
 
-    private var params = Super8Params()
+    private var params: Super8Params
+        get() = Super8SessionState.params
+        set(value) { Super8SessionState.params = value }
+
     private var isRecording = false
     private var isTransitioningRecord = false
-    private var lastSavedVideoUri: Uri? = null
     private var zoomRange: Range<Float> = Range(1.0f, 4.0f)
     private var currentZoom = 1.0f
 
     // Real Super 8 cartridge tracking: standard 50-foot Super 8 cartridge = 3,600 frames (72 frames/ft)
     private val recordedFrames = AtomicLong(0L)
-    private var cartridgeRemainingFrames = 3600L
     private var tallyBlinkOn = true
 
     private val recordingUiTicker = object : Runnable {
@@ -72,7 +82,7 @@ class MainActivity : AppCompatActivity() {
             val secs = totalSeconds % 60
             binding.tvTimecode.text = String.format(Locale.US, "%02d:%02d", mins, secs)
 
-            val remainingFt = ((cartridgeRemainingFrames - frames).coerceAtLeast(0L)) / 72.0
+            val remainingFt = ((Super8SessionState.cartridgeRemainingFrames - frames).coerceAtLeast(0L)) / 72.0
             binding.tvCartridgeFt.text = String.format(Locale.US, "%.1f FT", remainingFt)
 
             tallyBlinkOn = !tallyBlinkOn
@@ -104,6 +114,14 @@ class MainActivity : AppCompatActivity() {
         startRecordingInternal()
     }
 
+    private val importVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            startGalleryVideoExport(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -115,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         applySystemBarInsets()
 
         videoRecorder = Super8VideoRecorder(applicationContext)
+        motorSoundPlayer = Super8MotorSoundPlayer()
         cameraController = Super8CameraController(
             context = applicationContext,
             onCameraOpened = { info ->
@@ -123,6 +142,8 @@ class MainActivity : AppCompatActivity() {
                     currentZoom = 1.0f.coerceIn(zoomRange.lower, zoomRange.upper)
                     updateZoomSeekFromRatio(currentZoom)
                     updateViewfinderBadge()
+                    cameraController.setExposureEv(params.exposureEv)
+                    cameraController.setAeAfLocked(Super8SessionState.aeAfLocked)
                     renderer.updateCameraGeometry(
                         bufferWidth = info.bufferSize.width,
                         bufferHeight = info.bufferSize.height,
@@ -166,7 +187,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (hasCameraPermission()) {
             binding.permissionOverlay.visibility = View.GONE
-            openCameraIfReady()
+            if (!isExporting) {
+                openCameraIfReady()
+            }
         } else {
             binding.permissionOverlay.visibility = View.VISIBLE
         }
@@ -174,6 +197,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        motorSoundPlayer.stop()
         if (isRecording) {
             stopRecordingInternal()
         }
@@ -182,6 +206,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        activeExporter?.cancel()
+        motorSoundPlayer.stop()
         mainHandler.removeCallbacksAndMessages(null)
         cameraController.release()
         renderer.release()
@@ -190,10 +216,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemBarInsets() {
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.topBar.updatePadding(top = bars.top + dpToPx(8))
-            binding.bottomDeck.updatePadding(bottom = bars.bottom + dpToPx(6))
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            if (isLandscape) {
+                binding.rootContainer.updatePadding(
+                    left = bars.left,
+                    top = bars.top,
+                    right = bars.right,
+                    bottom = bars.bottom
+                )
+            } else {
+                binding.topBar.updatePadding(top = bars.top + dpToPx(8))
+                binding.bottomDeck.updatePadding(bottom = bars.bottom + dpToPx(6))
+            }
             insets
         }
     }
@@ -222,7 +258,6 @@ class MainActivity : AppCompatActivity() {
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
         }
 
-        // Tap-to-focus & meter directly on the 4:3 Super 8 viewfinder
         binding.viewfinderTexture.setOnTouchListener { v, event ->
             if (event.action == MotionEvent.ACTION_UP) {
                 val nx = (event.x / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -263,7 +298,7 @@ class MainActivity : AppCompatActivity() {
             permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
         }
 
-        // FPS switch: 18 FPS (classic Super 8) <-> 24 FPS (cinematic Super 8)
+        // FPS switch: 18 FPS <-> 24 FPS
         binding.btnFps.setOnClickListener {
             if (isRecording) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -272,7 +307,7 @@ class MainActivity : AppCompatActivity() {
             applyParams()
         }
 
-        // 4:3 Gate Frame switch: Super 8 Overscan (rounded corners + sprocket) <-> Clean 4:3
+        // 4:3 Gate Frame switch: Super 8 Overscan <-> Clean 4:3
         binding.btnGateMode.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val next = if (params.gateMode == GateFrameMode.SUPER8_OVERSCAN) {
@@ -284,7 +319,7 @@ class MainActivity : AppCompatActivity() {
             applyParams()
         }
 
-        // Audio Mode switch: TRAKA (Vintage Magnetic Stripe) -> MIC -> NIJEMO
+        // Audio Mode switch: TRAKA -> MIC -> NIJEMO
         binding.btnAudioMode.setOnClickListener {
             if (isRecording) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -295,6 +330,15 @@ class MainActivity : AppCompatActivity() {
             }
             params = params.copy(audioMode = next)
             applyParams()
+        }
+
+        // Manual AE/AF/AWB Lock toggle
+        binding.btnAeAfLock.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val locked = !Super8SessionState.aeAfLocked
+            Super8SessionState.aeAfLocked = locked
+            cameraController.setAeAfLocked(locked)
+            syncAeAfLockUi(locked)
         }
 
         // 4 Calibrated Film Stocks
@@ -309,6 +353,7 @@ class MainActivity : AppCompatActivity() {
             val ratio = zoomRange.lower + frac * (zoomRange.upper - zoomRange.lower)
             currentZoom = ratio
             cameraController.setZoomRatio(ratio)
+            binding.btnZoom1x.text = String.format(Locale.US, "%.1fx", ratio)
             updateViewfinderBadge()
         })
 
@@ -337,6 +382,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggleTune.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val show = binding.panelOpticsTune.visibility != View.VISIBLE
+            Super8SessionState.tuneDrawerExpanded = show
             binding.panelOpticsTune.visibility = if (show) View.VISIBLE else View.GONE
             binding.btnToggleTune.setBackgroundResource(
                 if (show) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive
@@ -350,6 +396,7 @@ class MainActivity : AppCompatActivity() {
                 fpsMode = params.fpsMode,
                 gateMode = params.gateMode,
                 audioMode = params.audioMode,
+                motorSoundEnabled = params.motorSoundEnabled,
                 exposureEv = 0.0f
             )
             cameraController.setExposureEv(0.0f)
@@ -380,14 +427,30 @@ class MainActivity : AppCompatActivity() {
             renderer.updateParams(params)
         })
 
+        binding.seekDust.setOnSeekBarChangeListener(simpleSeekListener { p ->
+            params = params.copy(dustScratchesAmount = p / 100f)
+            binding.tvDustVal.text = "$p%"
+            renderer.updateParams(params)
+        })
+
         binding.seekEv.setOnSeekBarChangeListener(simpleSeekListener { p ->
-            val ev = (p - 20) / 10.0f // -2.0 .. +2.0
+            val ev = (p - 20) / 10.0f
             params = params.copy(exposureEv = ev)
             binding.tvEvVal.text = String.format(Locale.US, "%+.1f", ev)
             cameraController.setExposureEv(ev)
             renderer.updateParams(params)
             updateViewfinderBadge()
         })
+
+        binding.btnMotorSound.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val enabled = !params.motorSoundEnabled
+            params = params.copy(motorSoundEnabled = enabled)
+            if (isRecording) {
+                if (enabled) motorSoundPlayer.start(params.fpsMode.fps) else motorSoundPlayer.stop()
+            }
+            syncUiToParams()
+        }
 
         // Flip Front / Rear camera
         binding.btnFlipCamera.setOnClickListener {
@@ -396,27 +459,30 @@ class MainActivity : AppCompatActivity() {
             cameraController.toggleFrontBack()
         }
 
-        // Open Last Recorded Super 8 Reel in System Player / Gallery
+        // Open Last Recorded / Exported Super 8 Reel in System Player
         binding.btnGallery.setOnClickListener {
-            val uri = lastSavedVideoUri
+            val uri = Super8SessionState.lastSavedVideoUri
             if (uri == null) {
                 Toast.makeText(this, R.string.no_reel_toast, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "video/mp4")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            try {
-                startActivity(intent)
-            } catch (_: Exception) {
-                Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
-            }
+            openVideoUri(uri)
+        }
+
+        // Import & Convert Existing Gallery Video through the Super 8 Engine
+        binding.btnImportVideo.setOnClickListener {
+            if (isRecording || isExporting) return@setOnClickListener
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            importVideoLauncher.launch(arrayOf("video/*"))
+        }
+
+        binding.btnCancelExport.setOnClickListener {
+            activeExporter?.cancel()
         }
 
         // Red Super 8 Shutter / Record Trigger
         binding.btnRecord.setOnClickListener {
-            if (isTransitioningRecord) return@setOnClickListener
+            if (isTransitioningRecord || isExporting) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             if (isRecording) {
                 stopRecordingInternal()
@@ -426,6 +492,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openVideoUri(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/mp4")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startGalleryVideoExport(inputUri: Uri) {
+        if (isExporting || isRecording) return
+        isExporting = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        cameraController.closeCamera()
+
+        binding.exportOverlay.visibility = View.VISIBLE
+        binding.progressExport.progress = 0
+        binding.tvExportStatus.text = "0%"
+
+        val exporter = Super8GalleryExporter(applicationContext)
+        activeExporter = exporter
+        val snapshotParams = params
+
+        Thread({
+            var resultUri: Uri? = null
+            var errorMsg: String? = null
+            try {
+                resultUri = exporter.exportVideo(inputUri, snapshotParams) { pct ->
+                    mainHandler.post {
+                        binding.progressExport.progress = pct
+                        binding.tvExportStatus.text = "$pct%"
+                    }
+                }
+            } catch (e: Exception) {
+                errorMsg = e.message
+            }
+
+            mainHandler.post {
+                activeExporter = null
+                isExporting = false
+                binding.exportOverlay.visibility = View.GONE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                openCameraIfReady()
+
+                when {
+                    resultUri != null -> {
+                        Super8SessionState.lastSavedVideoUri = resultUri
+                        Toast.makeText(this, R.string.export_done_toast, Toast.LENGTH_LONG).show()
+                        openVideoUri(resultUri)
+                    }
+                    errorMsg != null -> {
+                        Toast.makeText(this, "${getString(R.string.export_fail_toast)}: $errorMsg", Toast.LENGTH_LONG).show()
+                    }
+                    else -> {
+                        Toast.makeText(this, R.string.export_cancelled_toast, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }, "Super8-GalleryExport").start()
+    }
+
     private fun selectFilmStock(stock: FilmStock, view: View) {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         params = Super8Params.forStock(
@@ -433,6 +563,7 @@ class MainActivity : AppCompatActivity() {
             fpsMode = params.fpsMode,
             gateMode = params.gateMode,
             audioMode = params.audioMode,
+            motorSoundEnabled = params.motorSoundEnabled,
             exposureEv = params.exposureEv
         )
         applyParams()
@@ -448,6 +579,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnGateMode.text = params.gateMode.label
         binding.btnAudioMode.text = params.audioMode.label
         binding.tvStockSubtitle.text = params.stock.subtitle
+        binding.tvCartridgeFt.text = String.format(Locale.US, "%.1f FT", Super8SessionState.cartridgeRemainingFrames / 72.0)
+
+        val drawerShow = Super8SessionState.tuneDrawerExpanded
+        binding.panelOpticsTune.visibility = if (drawerShow) View.VISIBLE else View.GONE
+        binding.btnToggleTune.setBackgroundResource(
+            if (drawerShow) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive
+        )
+
+        syncAeAfLockUi(Super8SessionState.aeAfLocked)
 
         styleStockTab(binding.btnStockK76, params.stock == FilmStock.KODACHROME_76)
         styleStockTab(binding.btnStockV50d, params.stock == FilmStock.VISION3_50D)
@@ -458,6 +598,7 @@ class MainActivity : AppCompatActivity() {
         val softPct = (params.lensSoftness * 100).toInt().coerceIn(0, 100)
         val haloPct = (params.halationAmount * 100).toInt().coerceIn(0, 100)
         val weavePct = (params.gateWeaveAmount * 100).toInt().coerceIn(0, 100)
+        val dustPct = (params.dustScratchesAmount * 100).toInt().coerceIn(0, 100)
         val evProg = ((params.exposureEv * 10f) + 20f).toInt().coerceIn(0, 40)
 
         binding.seekGrain.progress = grainPct
@@ -468,10 +609,28 @@ class MainActivity : AppCompatActivity() {
         binding.tvHalationVal.text = "$haloPct%"
         binding.seekWeave.progress = weavePct
         binding.tvWeaveVal.text = "$weavePct%"
+        binding.seekDust.progress = dustPct
+        binding.tvDustVal.text = "$dustPct%"
         binding.seekEv.progress = evProg
         binding.tvEvVal.text = String.format(Locale.US, "%+.1f", params.exposureEv)
 
+        val motorOn = params.motorSoundEnabled
+        binding.btnMotorSound.text = getString(if (motorOn) R.string.motor_on else R.string.motor_off)
+        binding.btnMotorSound.setBackgroundResource(if (motorOn) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive)
+        binding.btnMotorSound.setTextColor(
+            ContextCompat.getColor(this, if (motorOn) R.color.s8_amber else R.color.s8_text_secondary)
+        )
+
         updateViewfinderBadge()
+    }
+
+    private fun syncAeAfLockUi(locked: Boolean) {
+        binding.btnAeAfLock.text = getString(if (locked) R.string.ae_af_locked else R.string.ae_af_auto)
+        binding.btnAeAfLock.setBackgroundResource(if (locked) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive)
+        binding.btnAeAfLock.setTextColor(
+            ContextCompat.getColor(this, if (locked) R.color.s8_amber else R.color.s8_text_secondary)
+        )
+        binding.tvLockBadge.visibility = if (locked) View.VISIBLE else View.GONE
     }
 
     private fun styleStockTab(view: TextView, active: Boolean) {
@@ -516,6 +675,7 @@ class MainActivity : AppCompatActivity() {
     private fun startRecordingInternal() {
         if (isRecording || isTransitioningRecord) return
         isTransitioningRecord = true
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
         try {
             val encoderSurface = videoRecorder.start(params)
             recordedFrames.set(0L)
@@ -524,12 +684,16 @@ class MainActivity : AppCompatActivity() {
                     isRecording = true
                     isTransitioningRecord = false
                     updateRecordButtonUi(true)
+                    if (params.motorSoundEnabled) {
+                        motorSoundPlayer.start(params.fpsMode.fps)
+                    }
                     mainHandler.removeCallbacks(recordingUiTicker)
                     mainHandler.post(recordingUiTicker)
                 }
             }
         } catch (e: Exception) {
             isTransitioningRecord = false
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             Toast.makeText(this, "${getString(R.string.rec_error_toast)}: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -538,22 +702,24 @@ class MainActivity : AppCompatActivity() {
         if (!isRecording || isTransitioningRecord) return
         isTransitioningRecord = true
         isRecording = false
+        motorSoundPlayer.stop()
         mainHandler.removeCallbacks(recordingUiTicker)
         updateRecordButtonUi(false)
 
         val framesUsed = recordedFrames.get()
-        cartridgeRemainingFrames = (cartridgeRemainingFrames - framesUsed).let {
-            if (it <= 72L) 3600L else it // Auto-reload fresh 50ft cartridge when empty
+        Super8SessionState.cartridgeRemainingFrames = (Super8SessionState.cartridgeRemainingFrames - framesUsed).let {
+            if (it <= 72L) 3600L else it
         }
-        binding.tvCartridgeFt.text = String.format(Locale.US, "%.1f FT", cartridgeRemainingFrames / 72.0)
+        binding.tvCartridgeFt.text = String.format(Locale.US, "%.1f FT", Super8SessionState.cartridgeRemainingFrames / 72.0)
 
         renderer.stopRecordingSurface {
             Thread {
                 val savedUri = videoRecorder.stop()
                 mainHandler.post {
                     isTransitioningRecord = false
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
                     if (savedUri != null) {
-                        lastSavedVideoUri = savedUri
+                        Super8SessionState.lastSavedVideoUri = savedUri
                         Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, R.string.rec_error_toast, Toast.LENGTH_SHORT).show()
@@ -565,7 +731,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateRecordButtonUi(recording: Boolean) {
         val core = binding.viewRecordCore
-        val sizePx = dpToPx(if (recording) 30 else 56)
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val sizePx = dpToPx(
+            if (recording) (if (isLand) 24 else 30) else (if (isLand) 46 else 56)
+        )
         val lp = core.layoutParams
         lp.width = sizePx
         lp.height = sizePx
@@ -577,16 +746,16 @@ class MainActivity : AppCompatActivity() {
             binding.tvTimecode.text = "00:00"
         }
 
-        // Disable mode switches that cannot change mid-encoding
         val alpha = if (recording) 0.45f else 1.0f
         binding.btnFps.alpha = alpha
         binding.btnAudioMode.alpha = alpha
         binding.btnFlipCamera.alpha = alpha
+        binding.btnImportVideo.alpha = alpha
     }
 
     private fun openCameraIfReady() {
         val st = cameraSurfaceTexture ?: return
-        if (!hasCameraPermission()) return
+        if (!hasCameraPermission() || isExporting) return
         cameraController.openCamera(st)
     }
 

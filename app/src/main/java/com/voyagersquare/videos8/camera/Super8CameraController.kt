@@ -62,6 +62,7 @@ class Super8CameraController(
     private var isFrontFacing = false
     private var currentZoomRatio = 1.0f
     private var currentEvFloat = 0.0f
+    private var isAeAfLocked = false
     private var currentZoomRange: Range<Float> = Range(1.0f, 4.0f)
 
     @SuppressLint("MissingPermission")
@@ -146,6 +147,19 @@ class Super8CameraController(
     }
 
     /**
+     * Locks or unlocks Auto-Exposure, Auto-White-Balance, and Auto-Focus so pans
+     * maintain steady film exposure & color without digital pumping or focus hunting.
+     */
+    fun setAeAfLocked(locked: Boolean) {
+        cameraHandler.post {
+            isAeAfLocked = locked
+            val builder = previewBuilder ?: return@post
+            applyAeAfLock(builder, locked)
+            updateRepeatingRequest()
+        }
+    }
+
+    /**
      * Triggers tap-to-focus & AE metering at normalized viewfinder coordinates [0..1, 0..1].
      */
     fun triggerFocusAt(normX: Float, normY: Float) {
@@ -159,7 +173,6 @@ class Super8CameraController(
             val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
             if (maxAf == 0 && maxAe == 0) return@post
 
-            // Map normalized tap coordinates roughly onto active sensor array
             val cx = (normX.coerceIn(0.05f, 0.95f) * activeArray.width()).toInt()
             val cy = (normY.coerceIn(0.05f, 0.95f) * activeArray.height()).toInt()
             val halfW = (activeArray.width() * 0.08f).toInt().coerceAtLeast(60)
@@ -183,13 +196,24 @@ class Super8CameraController(
                 }
                 session.capture(builder.build(), null, cameraHandler)
 
-                // Return to smooth continuous video AF after initial lock
                 builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
-                builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                applyAeAfLock(builder, isAeAfLocked)
                 session.setRepeatingRequest(builder.build(), null, cameraHandler)
             } catch (e: Exception) {
                 Log.w(TAG, "Tap-to-focus ignored: ${e.message}")
             }
+        }
+    }
+
+    private fun applyAeAfLock(builder: CaptureRequest.Builder, locked: Boolean) {
+        builder.set(CaptureRequest.CONTROL_AE_LOCK, locked)
+        builder.set(CaptureRequest.CONTROL_AWB_LOCK, locked)
+        if (locked) {
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+        } else {
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
         }
     }
 
@@ -266,6 +290,7 @@ class Super8CameraController(
 
                 applyZoom(this, chars, currentZoomRatio)
                 applyExposureCompensation(this, chars, currentEvFloat)
+                applyAeAfLock(this, isAeAfLocked)
             }
             previewBuilder = builder
 

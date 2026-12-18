@@ -131,4 +131,36 @@ class CameraUvTransformTest {
         assertEquals(0f, lu2, 1e-4f)
         assertEquals(1f, ru2, 1e-4f)
     }
+
+    @Test
+    fun landscapeBackCameraUsesFullSensorWhenHalStMatrixAlreadyRotated90() {
+        val halRotatedStMatrix = floatArrayOf(
+            0f, -1f, 0f, 0f,
+            -1f, 0f, 0f, 0f,
+            0f,  0f, 1f, 0f,
+            1f,  1f, 0f, 1f
+        )
+        // Rotated 90 deg CCW to standard landscape (displayRotation = 90)
+        val mat = CameraUvTransform.buildCenterCropMatrix(
+            bufferWidth = 1920,
+            bufferHeight = 1440,
+            sensorOrientation = 90,
+            displayRotationDegrees = 90,
+            isFrontCamera = false,
+            stMatrix = halRotatedStMatrix
+        )
+        // Full 4:3 sensor spans [0..1] along both axes with zero crop!
+        val (lu, lv) = CameraUvTransform.mapUv(mat, 0f, 0.5f)
+        val (ru, rv) = CameraUvTransform.mapUv(mat, 1f, 0.5f)
+        val (tu, tv) = CameraUvTransform.mapUv(mat, 0.5f, 1f)
+        val (bu, bv) = CameraUvTransform.mapUv(mat, 0.5f, 0f)
+        assertEquals(0.5f, lu, 1e-4f)
+        assertEquals(1.0f, lv, 1e-4f)
+        assertEquals(0.5f, ru, 1e-4f)
+        assertEquals(0.0f, rv, 1e-4f)
+        assertEquals(1.0f, tu, 1e-4f)
+        assertEquals(0.5f, tv, 1e-4f)
+        assertEquals(0.0f, bu, 1e-4f)
+        assertEquals(0.5f, bv, 1e-4f)
+    }
 }

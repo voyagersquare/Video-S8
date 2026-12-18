@@ -12,12 +12,18 @@
     <string name="stock_v50d">50D</string>
     <string name="stock_v200ny">200T NY</string>
     <string name="stock_v500t">500T</string>
+    <string name="ae_af_auto">AE/AF</string>
+    <string name="ae_af_locked">LOCK</string>
     <string name="tune_optics">OPTIKA &amp; FILM</string>
     <string name="label_grain">Zrno filma</string>
     <string name="label_softness">Mekoća leće</string>
     <string name="label_halation">Halacija i sjaj</string>
     <string name="label_weave">Podrhtavanje kapije</string>
+    <string name="label_dust">Prašina i ogrebotine</string>
     <string name="label_ev">Ekspozicija (EV)</string>
+    <string name="label_motor_sound">Zvuk Super 8 motora</string>
+    <string name="motor_on">UKLJ</string>
+    <string name="motor_off">ISKLJ</string>
     <string name="btn_reset">Vrati profil</string>
     <string name="perm_camera_needed">Potrebna je dozvola za kameru kako bi Super 8 snimač radio.</string>
     <string name="perm_audio_needed">Za snimanje zvuka potrebna je dozvola za mikrofon (ili odaberi NIJEMO).</string>
@@ -26,4 +32,9 @@
     <string name="rec_error_toast">Greška kod snimanja videa</string>
     <string name="no_reel_toast">Još nema snimljenih Super 8 rola</string>
     <string name="cartridge_ready">KASETA 50 FT</string>
+    <string name="export_title">SUPER 8 OBRADA VIDEA</string>
+    <string name="export_cancel">Odustani</string>
+    <string name="export_done_toast">Video pretvoren u Super 8 (Movies/Video-S8)</string>
+    <string name="export_fail_toast">Greška kod obrade videa</string>
+    <string name="export_cancelled_toast">Obrada videa otkazana</string>
 </resources>

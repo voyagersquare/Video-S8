@@ -34,7 +34,8 @@ enum class FilmStock(
     val halationWarmth: Float,
     val chromaticAberration: Float,
     val vignetteStrength: Float,
-    val defaultWeave: Float
+    val defaultWeave: Float,
+    val defaultDustScratches: Float
 ) {
     KODACHROME_76(
         id = 0,
@@ -62,7 +63,8 @@ enum class FilmStock(
         halationWarmth = 0.45f,
         chromaticAberration = 0.78f,
         vignetteStrength = 0.36f,
-        defaultWeave = 0.62f
+        defaultWeave = 0.62f,
+        defaultDustScratches = 0.24f
     ),
     VISION3_50D(
         id = 1,
@@ -90,7 +92,8 @@ enum class FilmStock(
         halationWarmth = 0.82f,
         chromaticAberration = 0.62f,
         vignetteStrength = 0.30f,
-        defaultWeave = 0.58f
+        defaultWeave = 0.58f,
+        defaultDustScratches = 0.08f
     ),
     VISION3_NY(
         id = 2,
@@ -118,7 +121,8 @@ enum class FilmStock(
         halationWarmth = 0.90f,
         chromaticAberration = 0.66f,
         vignetteStrength = 0.32f,
-        defaultWeave = 0.60f
+        defaultWeave = 0.60f,
+        defaultDustScratches = 0.10f
     ),
     VISION3_500T(
         id = 3,
@@ -146,7 +150,8 @@ enum class FilmStock(
         halationWarmth = 0.62f,
         chromaticAberration = 0.82f,
         vignetteStrength = 0.38f,
-        defaultWeave = 0.72f
+        defaultWeave = 0.72f,
+        defaultDustScratches = 0.16f
     )
 }
 
@@ -181,6 +186,8 @@ data class Super8Params(
     val lensSoftness: Float = FilmStock.VISION3_500T.defaultSoftness,
     val halationAmount: Float = FilmStock.VISION3_500T.defaultHalation,
     val gateWeaveAmount: Float = FilmStock.VISION3_500T.defaultWeave,
+    val dustScratchesAmount: Float = FilmStock.VISION3_500T.defaultDustScratches,
+    val motorSoundEnabled: Boolean = true,
     val exposureEv: Float = 0.0f
 ) {
     companion object {
@@ -189,6 +196,7 @@ data class Super8Params(
             fpsMode: FrameRateMode = FrameRateMode.FPS_18,
             gateMode: GateFrameMode = GateFrameMode.SUPER8_OVERSCAN,
             audioMode: AudioMode = AudioMode.VINTAGE_STRIPE,
+            motorSoundEnabled: Boolean = true,
             exposureEv: Float = 0.0f
         ): Super8Params = Super8Params(
             stock = stock,
@@ -199,7 +207,21 @@ data class Super8Params(
             lensSoftness = stock.defaultSoftness,
             halationAmount = stock.defaultHalation,
             gateWeaveAmount = stock.defaultWeave,
+            dustScratchesAmount = stock.defaultDustScratches,
+            motorSoundEnabled = motorSoundEnabled,
             exposureEv = exposureEv
         )
     }
+}
+
+/**
+ * Lightweight in-memory state holder surviving portrait <-> landscape configuration changes
+ * without resetting user-selected film stock, sliders, cartridge feet, or last saved reel.
+ */
+object Super8SessionState {
+    var params: Super8Params = Super8Params()
+    var cartridgeRemainingFrames: Long = 3600L
+    var lastSavedVideoUri: android.net.Uri? = null
+    var tuneDrawerExpanded: Boolean = false
+    var aeAfLocked: Boolean = false
 }

@@ -121,6 +121,7 @@ class Super8Renderer(
     private var uGradeHaloWarmth = 0
     private var uGradeVignette = 0
     private var uGradeWeaveAmt = 0
+    private var uGradeDustScratches = 0
     private var uGradeGateMode = 0
 
     @Volatile
@@ -475,6 +476,7 @@ class Super8Renderer(
         GLES30.glUniform1f(uGradeHaloWarmth, stock.halationWarmth)
         GLES30.glUniform1f(uGradeVignette, stock.vignetteStrength)
         GLES30.glUniform1f(uGradeWeaveAmt, p.gateWeaveAmount)
+        GLES30.glUniform1f(uGradeDustScratches, p.dustScratchesAmount)
         GLES30.glUniform1i(uGradeGateMode, p.gateMode.shaderValue)
 
         drawQuad()
@@ -557,6 +559,7 @@ class Super8Renderer(
         uGradeHaloWarmth = GLES30.glGetUniformLocation(filmGradeProgram, "uHalationWarmth")
         uGradeVignette = GLES30.glGetUniformLocation(filmGradeProgram, "uVignetteStrength")
         uGradeWeaveAmt = GLES30.glGetUniformLocation(filmGradeProgram, "uGateWeaveAmount")
+        uGradeDustScratches = GLES30.glGetUniformLocation(filmGradeProgram, "uDustScratchesAmount")
         uGradeGateMode = GLES30.glGetUniformLocation(filmGradeProgram, "uGateMode")
     }
 

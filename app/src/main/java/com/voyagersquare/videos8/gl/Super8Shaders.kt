@@ -220,6 +220,7 @@ uniform float uHalationAmount;  // 0.0 .. 1.0
 uniform float uHalationWarmth;  // 0.0 (milky bloom) .. 1.0 (warm red-orange halation)
 uniform float uVignetteStrength;
 uniform float uGateWeaveAmount; // 0.0 .. 1.0
+uniform float uDustScratchesAmount; // 0.0 .. 1.0
 uniform int uGateMode;          // 0 = CLEAN_4_3, 1 = SUPER8_OVERSCAN
 
 float hash12(vec2 p) {
@@ -321,7 +322,63 @@ vec3 gradeEmulsion(vec3 rawBase, vec4 haloSample, vec2 pixelUv, vec2 vigUv) {
     // 7. Optical vignetting
     vec2 vigVec = (vigUv - vec2(0.5)) * vec2(1.18, 1.0);
     float vig = 1.0 - smoothstep(0.16, 0.90, dot(vigVec, vigVec)) * uVignetteStrength;
-    return clamp(graded * vig, 0.0, 1.0);
+    vec3 outCol = graded * vig;
+
+    // 8. Discrete Super 8 celluloid scratches, single-frame dust specks & subtle corner gate hair
+    if (uDustScratchesAmount > 0.005) {
+        float ds = uDustScratchesAmount;
+        float tf = uFilmFrameIndex;
+
+        // (a) Fine vertical celluloid tramline scratches (slowly drifting, intermittently visible)
+        float sc1Active = step(1.0 - ds * 0.58, hash12(vec2(floor(tf * 0.25), 3.1)));
+        float sc1X = fract(0.27 + sin(tf * 0.031) * 0.14 + hash12(vec2(floor(tf * 0.12), 11.4)) * 0.04);
+        float sc1Dist = abs(vigUv.x - sc1X);
+        float sc1Line = smoothstep(0.0014, 0.0002, sc1Dist) * sc1Active *
+                        (0.45 + 0.55 * valueNoise(vec2(vigUv.y * 18.0, tf * 0.7)));
+        // Dark emulsion scratch
+        outCol = mix(outCol, outCol * 0.35, sc1Line * (0.28 + 0.42 * ds));
+
+        float sc2Active = step(1.0 - ds * 0.40, hash12(vec2(floor(tf * 0.33), 8.7)));
+        float sc2X = fract(0.71 + cos(tf * 0.023) * 0.16);
+        float sc2Dist = abs(vigUv.x - sc2X);
+        float sc2Line = smoothstep(0.0012, 0.0002, sc2Dist) * sc2Active *
+                        (0.4 + 0.6 * valueNoise(vec2(vigUv.y * 24.0, tf * 1.3)));
+        // Faint bright base scratch
+        outCol += vec3(0.24, 0.22, 0.19) * sc2Line * (0.22 + 0.38 * ds);
+
+        // (b) Sparse single-frame organic dust specks (1 film frame lifetime)
+        vec2 dustGrid = vec2(16.0, 12.0);
+        vec2 cellId = floor(vigUv * dustGrid);
+        vec2 cellF = fract(vigUv * dustGrid);
+        float cellRand = hash12(cellId + vec2(fract(tf * 0.137) * 97.3, fract(tf * 0.219) * 83.1));
+        if (cellRand > 1.0 - ds * 0.028) {
+            vec2 speckCenter = vec2(
+                0.2 + 0.6 * hash12(cellId + vec2(tf, 1.3)),
+                0.2 + 0.6 * hash12(cellId + vec2(tf, 5.9))
+            );
+            vec2 d = (cellF - speckCenter) * vec2(1.0, 0.75 + 0.6 * hash12(cellId + vec2(tf, 9.1)));
+            float radius = 0.022 + 0.036 * hash12(cellId + vec2(tf, 14.7));
+            float speck = 1.0 - smoothstep(radius * 0.35, radius, length(d));
+            bool isDarkSpeck = hash12(cellId + vec2(tf, 21.4)) > 0.32;
+            if (isDarkSpeck) {
+                outCol = mix(outCol, vec3(0.03, 0.028, 0.025), speck * 0.78);
+            } else {
+                outCol = mix(outCol, vec3(0.92, 0.89, 0.82), speck * 0.65);
+            }
+        }
+
+        // (c) Classic tiny curved gate hair near bottom-right corner (inspired by 1976 NY frames 430 & 433)
+        if (ds > 0.30) {
+            float hairVis = smoothstep(0.30, 0.75, ds);
+            vec2 hBase = vigUv - vec2(0.935 + sin(tf * 1.9) * 0.0012, 0.085 + cos(tf * 2.3) * 0.0016);
+            float hArc = abs(length(hBase * vec2(1.33, 1.0)) - 0.052);
+            float hAngle = step(0.0, -hBase.x) * step(-0.02, hBase.y);
+            float hairMask = smoothstep(0.0022, 0.0005, hArc) * hAngle * smoothstep(0.06, 0.01, length(hBase));
+            outCol = mix(outCol, vec3(0.04, 0.035, 0.03), hairMask * 0.52 * hairVis);
+        }
+    }
+
+    return clamp(outCol, 0.0, 1.0);
 }
 
 void main() {
