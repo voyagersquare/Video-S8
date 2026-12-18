@@ -44,7 +44,8 @@ class Super8CameraController(
         val bufferSize: Size,
         val sensorOrientation: Int,
         val isFrontCamera: Boolean,
-        val zoomRange: Range<Float>
+        val zoomRange: Range<Float>,
+        val focalBounds: Super8FocalRange.Bounds
     )
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -60,10 +61,10 @@ class Super8CameraController(
 
     private var currentCharacteristics: CameraCharacteristics? = null
     private var isFrontFacing = false
-    private var currentZoomRatio = 1.0f
+    private var currentZoomRatio = 1.52f
     private var currentEvFloat = 0.0f
     private var isAeAfLocked = false
-    private var currentZoomRange: Range<Float> = Range(1.0f, 4.0f)
+    private var currentZoomRange: Range<Float> = Range(1.52f, 5.0f)
 
     @SuppressLint("MissingPermission")
     fun openCamera(st: SurfaceTexture, frontFacing: Boolean = isFrontFacing) {
@@ -81,8 +82,9 @@ class Super8CameraController(
                 currentCharacteristics = chars
                 val streamSize = chooseBest43Size(chars)
                 val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-                currentZoomRange = resolveZoomRange(chars)
-                currentZoomRatio = 1.0f.coerceIn(currentZoomRange.lower, currentZoomRange.upper)
+                val focalBounds = resolveSuper8FocalBounds(chars, frontFacing)
+                currentZoomRange = Range(focalBounds.minZoomRatio, focalBounds.maxZoomRatio)
+                currentZoomRatio = focalBounds.defaultZoomRatio
 
                 st.setDefaultBufferSize(streamSize.width, streamSize.height)
                 targetSurface = Surface(st)
@@ -92,7 +94,8 @@ class Super8CameraController(
                     bufferSize = streamSize,
                     sensorOrientation = sensorOrientation,
                     isFrontCamera = frontFacing,
-                    zoomRange = currentZoomRange
+                    zoomRange = currentZoomRange,
+                    focalBounds = focalBounds
                 )
 
                 cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -370,15 +373,39 @@ class Super8CameraController(
             ?: ranges.maxByOrNull { it.upper }
     }
 
-    private fun resolveZoomRange(chars: CameraCharacteristics): Range<Float> {
+    private fun resolveSuper8FocalBounds(
+        chars: CameraCharacteristics,
+        isFrontCamera: Boolean
+    ): Super8FocalRange.Bounds {
+        val hwMin: Float
+        val hwMax: Float
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val range = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             if (range != null) {
-                return Range(range.lower.coerceAtLeast(0.5f), range.upper.coerceAtMost(8.0f))
+                hwMin = range.lower
+                hwMax = range.upper
+            } else {
+                hwMin = 1.0f
+                hwMax = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 6.0f
             }
+        } else {
+            hwMin = 1.0f
+            hwMax = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 6.0f
         }
-        val maxDigital = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f
-        return Range(1.0f, maxDigital.coerceAtMost(6.0f))
+
+        val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+        val physSize = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val baseEqMm = Super8FocalRange.estimateBase35mmEquivalent(
+            focalLengthsMm = focalLengths,
+            sensorWidthMm = physSize?.width,
+            sensorHeightMm = physSize?.height
+        )
+        return Super8FocalRange.computeBounds(
+            baseEqMm = baseEqMm,
+            hwMinZoom = hwMin,
+            hwMaxZoom = hwMax,
+            isFrontCamera = isFrontCamera
+        )
     }
 
     private fun applyZoom(builder: CaptureRequest.Builder, chars: CameraCharacteristics, ratio: Float) {

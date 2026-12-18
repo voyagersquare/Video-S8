@@ -65,8 +65,14 @@ class MainActivity : AppCompatActivity() {
 
     private var isRecording = false
     private var isTransitioningRecord = false
-    private var zoomRange: Range<Float> = Range(1.0f, 4.0f)
-    private var currentZoom = 1.0f
+    private var focalBounds = com.voyagersquare.videos8.camera.Super8FocalRange.computeBounds(
+        baseEqMm = com.voyagersquare.videos8.camera.Super8FocalRange.DEFAULT_MAIN_LENS_EQ_MM,
+        hwMinZoom = 1.0f,
+        hwMaxZoom = 6.0f,
+        isFrontCamera = false
+    )
+    private var zoomRange: Range<Float> = Range(focalBounds.minZoomRatio, focalBounds.maxZoomRatio)
+    private var currentZoom = focalBounds.defaultZoomRatio
 
     // Real Super 8 cartridge tracking: standard 50-foot Super 8 cartridge = 3,600 frames (72 frames/ft)
     private val recordedFrames = AtomicLong(0L)
@@ -138,8 +144,9 @@ class MainActivity : AppCompatActivity() {
             context = applicationContext,
             onCameraOpened = { info ->
                 mainHandler.post {
+                    focalBounds = info.focalBounds
                     zoomRange = info.zoomRange
-                    currentZoom = 1.0f.coerceIn(zoomRange.lower, zoomRange.upper)
+                    currentZoom = focalBounds.defaultZoomRatio
                     updateZoomSeekFromRatio(currentZoom)
                     updateViewfinderBadge()
                     cameraController.setExposureEv(params.exposureEv)
@@ -347,17 +354,21 @@ class MainActivity : AppCompatActivity() {
         binding.btnStockV200Ny.setOnClickListener { selectFilmStock(FilmStock.VISION3_NY, it) }
         binding.btnStockV500t.setOnClickListener { selectFilmStock(FilmStock.VISION3_500T, it) }
 
-        // Power Zoom W — T Rocker
+        // Power Zoom W — T Rocker (35mm .. 115mm full-frame equivalent on rear camera, no ultrawide)
         binding.seekZoom.setOnSeekBarChangeListener(simpleSeekListener { progress ->
             val frac = progress / 100f
             val ratio = zoomRange.lower + frac * (zoomRange.upper - zoomRange.lower)
             currentZoom = ratio
             cameraController.setZoomRatio(ratio)
-            binding.btnZoom1x.text = String.format(Locale.US, "%.1fx", ratio)
+            val mm = kotlin.math.round(
+                com.voyagersquare.videos8.camera.Super8FocalRange.zoomRatioToFocalMm(ratio, focalBounds.baseEqMm)
+            ).toInt()
+            binding.btnZoom1x.text = "${mm}mm"
             updateViewfinderBadge()
         })
 
         binding.btnZoomWide.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             currentZoom = zoomRange.lower
             cameraController.setZoomRatio(currentZoom)
             updateZoomSeekFromRatio(currentZoom)
@@ -365,14 +376,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnZoomTele.setOnClickListener {
-            currentZoom = (currentZoom + 0.5f).coerceAtMost(zoomRange.upper)
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val curMm = com.voyagersquare.videos8.camera.Super8FocalRange.zoomRatioToFocalMm(currentZoom, focalBounds.baseEqMm)
+            val nextMm = (curMm + 15f).coerceAtMost(focalBounds.maxFocalMm)
+            currentZoom = com.voyagersquare.videos8.camera.Super8FocalRange.focalMmToZoomRatio(nextMm, focalBounds.baseEqMm)
+                .coerceIn(zoomRange.lower, zoomRange.upper)
             cameraController.setZoomRatio(currentZoom)
             updateZoomSeekFromRatio(currentZoom)
             updateViewfinderBadge()
         }
 
+        // Cycles classic Super 8 / cine focal stops: 35mm -> 50mm -> 85mm -> 115mm -> 35mm
         binding.btnZoom1x.setOnClickListener {
-            currentZoom = 1.0f.coerceIn(zoomRange.lower, zoomRange.upper)
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val curMm = com.voyagersquare.videos8.camera.Super8FocalRange.zoomRatioToFocalMm(currentZoom, focalBounds.baseEqMm)
+            val nextMm = com.voyagersquare.videos8.camera.Super8FocalRange.nextPresetFocalMm(
+                curMm,
+                focalBounds.minFocalMm,
+                focalBounds.maxFocalMm
+            )
+            currentZoom = com.voyagersquare.videos8.camera.Super8FocalRange.focalMmToZoomRatio(nextMm, focalBounds.baseEqMm)
+                .coerceIn(zoomRange.lower, zoomRange.upper)
             cameraController.setZoomRatio(currentZoom)
             updateZoomSeekFromRatio(currentZoom)
             updateViewfinderBadge()
@@ -647,10 +671,16 @@ class MainActivity : AppCompatActivity() {
         val span = (zoomRange.upper - zoomRange.lower).coerceAtLeast(0.01f)
         val prog = (((ratio - zoomRange.lower) / span) * 100f).toInt().coerceIn(0, 100)
         binding.seekZoom.progress = prog
-        binding.btnZoom1x.text = String.format(Locale.US, "%.1fx", ratio)
+        val mm = kotlin.math.round(
+            com.voyagersquare.videos8.camera.Super8FocalRange.zoomRatioToFocalMm(ratio, focalBounds.baseEqMm)
+        ).toInt()
+        binding.btnZoom1x.text = "${mm}mm"
     }
 
     private fun updateViewfinderBadge() {
+        val mm = kotlin.math.round(
+            com.voyagersquare.videos8.camera.Super8FocalRange.zoomRatioToFocalMm(currentZoom, focalBounds.baseEqMm)
+        ).toInt()
         val evText = if (kotlin.math.abs(params.exposureEv) >= 0.05f) {
             String.format(Locale.US, " • %+.1f EV", params.exposureEv)
         } else {
@@ -658,8 +688,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.tvViewfinderBadge.text = String.format(
             Locale.US,
-            "1440×1080 • 4:3 • %.1fx%s",
-            currentZoom,
+            "1440×1080 • 4:3 • %dmm%s",
+            mm,
             evText
         )
     }
