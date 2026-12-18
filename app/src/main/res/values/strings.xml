@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Video S8</string>
+    <string name="fps_18">18 FPS</string>
+    <string name="fps_24">24 FPS</string>
+    <string name="gate_clean">4:3 ČISTI</string>
+    <string name="gate_overscan">S8 OKVIR</string>
+    <string name="audio_silent">NIJEMO</string>
+    <string name="audio_mic">MIC</string>
+    <string name="audio_vintage">TRAKA</string>
+    <string name="stock_k76">K40 \'76</string>
+    <string name="stock_v50d">50D ZLATNI</string>
+    <string name="stock_v200ny">200T NY</string>
+    <string name="tune_optics">OPTIKA &amp; FILM</string>
+    <string name="label_grain">Zrno filma</string>
+    <string name="label_softness">Mekoća leće</string>
+    <string name="label_halation">Halacija i sjaj</string>
+    <string name="label_weave">Podrhtavanje kapije</string>
+    <string name="label_ev">Ekspozicija (EV)</string>
+    <string name="btn_reset">Vrati profil</string>
+    <string name="perm_camera_needed">Potrebna je dozvola za kameru kako bi Super 8 snimač radio.</string>
+    <string name="perm_audio_needed">Za snimanje zvuka potrebna je dozvola za mikrofon (ili odaberi NIJEMO).</string>
+    <string name="perm_grant">Dodijeli dozvolu</string>
+    <string name="saved_toast">Spremljeno u Galeriju (Movies/Video-S8)</string>
+    <string name="rec_error_toast">Greška kod snimanja videa</string>
+    <string name="no_reel_toast">Još nema snimljenih Super 8 rola</string>
+    <string name="cartridge_ready">KASETA 50 FT</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="s8_body_bg">#0C0C0E</color>
+    <color name="s8_panel_bg">#16171A</color>
+    <color name="s8_panel_elevated">#212328</color>
+    <color name="s8_border">#2E3037</color>
+    <color name="s8_amber">#E89B3C</color>
+    <color name="s8_amber_dim">#8C612B</color>
+    <color name="s8_red_rec">#D93829</color>
+    <color name="s8_red_rec_glow">#44D93829</color>
+    <color name="s8_text_primary">#F2EFE9</color>
+    <color name="s8_text_secondary">#9E9A92</color>
+    <color name="s8_text_muted">#66635E</color>
+    <color name="s8_viewfinder_frame">#050506</color>
+    <color name="s8_green_ok">#5BA36C</color>
+</resources>

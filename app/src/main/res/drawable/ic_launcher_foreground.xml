@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer film gate frame -->
+    <path
+        android:fillColor="#09090A"
+        android:strokeColor="#E89B3C"
+        android:strokeWidth="2.5"
+        android:pathData="M24,29 L84,29 Q88,29 88,33 L88,75 Q88,79 84,79 L24,79 Q20,79 20,75 L20,33 Q20,29 24,29 Z" />
+    <!-- Left Super 8 sprocket perforation with warm orange-red edge glow -->
+    <path
+        android:fillColor="#18191C"
+        android:strokeColor="#E85D2A"
+        android:strokeWidth="1.6"
+        android:pathData="M24,45 L29,45 Q31,45 31,47 L31,61 Q31,63 29,63 L24,63 Z" />
+    <!-- Lens ring -->
+    <path
+        android:fillColor="#1C1E23"
+        android:strokeColor="#F2EFE9"
+        android:strokeWidth="2.2"
+        android:pathData="M58,54 m-16,0 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0" />
+    <!-- Inner glass element -->
+    <path
+        android:fillColor="#0E1218"
+        android:strokeColor="#E89B3C"
+        android:strokeWidth="1.4"
+        android:pathData="M58,54 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0" />
+    <!-- Record tally dot -->
+    <path
+        android:fillColor="#D93829"
+        android:pathData="M79,37 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+</vector>
