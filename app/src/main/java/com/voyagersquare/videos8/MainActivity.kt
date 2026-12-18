@@ -297,10 +297,11 @@ class MainActivity : AppCompatActivity() {
             applyParams()
         }
 
-        // 3 Calibrated Film Stocks
+        // 4 Calibrated Film Stocks
         binding.btnStockK76.setOnClickListener { selectFilmStock(FilmStock.KODACHROME_76, it) }
         binding.btnStockV50d.setOnClickListener { selectFilmStock(FilmStock.VISION3_50D, it) }
         binding.btnStockV200Ny.setOnClickListener { selectFilmStock(FilmStock.VISION3_NY, it) }
+        binding.btnStockV500t.setOnClickListener { selectFilmStock(FilmStock.VISION3_500T, it) }
 
         // Power Zoom W — T Rocker
         binding.seekZoom.setOnSeekBarChangeListener(simpleSeekListener { progress ->
@@ -451,6 +452,7 @@ class MainActivity : AppCompatActivity() {
         styleStockTab(binding.btnStockK76, params.stock == FilmStock.KODACHROME_76)
         styleStockTab(binding.btnStockV50d, params.stock == FilmStock.VISION3_50D)
         styleStockTab(binding.btnStockV200Ny, params.stock == FilmStock.VISION3_NY)
+        styleStockTab(binding.btnStockV500t, params.stock == FilmStock.VISION3_500T)
 
         val grainPct = (params.grainAmount * 100).toInt().coerceIn(0, 100)
         val softPct = (params.lensSoftness * 100).toInt().coerceIn(0, 100)

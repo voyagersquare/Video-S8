@@ -20,14 +20,13 @@ import kotlin.math.sin
 /**
  * Real-time OpenGL ES 3.0 Super 8 renderer running on its own dedicated GL thread.
  *
- * Pipeline per film frame:
- * 1. Camera2 SurfaceTexture -> Pass 1 (Optics: 4:3 crop, gate weave, radial softness, CA) -> FBO 1440x1080
- * 2. FBO 1440x1080 -> Pass 2A (Bright extract + H blur) -> FBO 720x540
- * 3. FBO 720x540 -> Pass 2B (V blur) -> FBO 720x540
- * 4. FBO 1440x1080 + Halation FBO -> Pass 3 (Emulsion grading, clumped grain, vignette, S8 gate)
- *    rendered identically to:
- *    (a) Live viewfinder Surface (4:3 preview)
- *    (b) MediaCodec hardware video encoder Surface at exact 18 fps or 24 fps cadence!
+ * v1.1.0 Multi-Pass Plastic-Lens & True 3-Frame Film-Strip Pipeline:
+ * 1A. Camera OES -> Horizontal plastic-lens radial blur & barrel curve -> opticsTmpFbo (1440x1080)
+ * 1B. opticsTmpFbo -> Vertical plastic-lens radial blur & lateral CA -> 3-slot optical ring buffer (Frame N-1, N, N+1)
+ * 2A/2B. Current Frame N -> Wide separable uncoated-lens veiling glare & halation -> haloVFbo (720x540)
+ * 3. Frame N + Frame N-1 (top strip) + Frame N+1 (bottom strip) + Halation -> Pass 3
+ *    (full-res crisp clumped film grain ON TOP of soft plastic optics, living walking & color-shifting sprocket)
+ *    rendered identically to both live 4:3 viewfinder AND MediaCodec 1440x1080 encoder Surface!
  */
 class Super8Renderer(
     private val onCameraSurfaceReady: (SurfaceTexture) -> Unit,
@@ -67,31 +66,42 @@ class Super8Renderer(
     private lateinit var quadVertexBuffer: FloatBuffer
 
     // Shader programs
-    private var opticsProgram = 0
+    private var opticsHProgram = 0
+    private var opticsVProgram = 0
     private var halationHProgram = 0
     private var halationVProgram = 0
     private var filmGradeProgram = 0
 
-    // Framebuffers & textures
-    private var opticsFbo = 0
-    private var opticsTex = 0
+    // Framebuffers & textures:
+    // opticsTmpFbo for Pass 1A, 3-slot ring buffer for Pass 1B (prev/curr/next frames), and 2 halation FBOs
+    private var opticsTmpFbo = 0
+    private var opticsTmpTex = 0
+    private val ringFbos = IntArray(3)
+    private val ringTexs = IntArray(3)
+    private var ringWriteIdx = 0
+    private var ringInitializedFrames = 0
+
     private var haloHFbo = 0
     private var haloHTex = 0
     private var haloVFbo = 0
     private var haloVTex = 0
 
-    // Uniform locations cached for zero per-frame lookup overhead
-    private var uOptStMatrix = 0
-    private var uOptCropMatrix = 0
-    private var uOptTexelSize = 0
-    private var uOptSoftness = 0
-    private var uOptChromatic = 0
-    private var uOptWeave = 0
+    // Cached uniform locations
+    private var uOptHStMatrix = 0
+    private var uOptHCropMatrix = 0
+    private var uOptHTexelSize = 0
+    private var uOptHSoftness = 0
+
+    private var uOptVTexelSize = 0
+    private var uOptVSoftness = 0
+    private var uOptVChromatic = 0
 
     private var uHaloHTexelSize = 0
     private var uHaloVTexelSize = 0
 
-    private var uGradeOpticsTex = 0
+    private var uGradeCurrTex = 0
+    private var uGradePrevTex = 0
+    private var uGradeNextTex = 0
     private var uGradeHaloTex = 0
     private var uGradeRes = 0
     private var uGradeFrameIdx = 0
@@ -104,11 +114,13 @@ class Super8Renderer(
     private var uGradeMidTint = 0
     private var uGradeHighTint = 0
     private var uGradeWarmPop = 0
+    private var uGradeSoftness = 0
     private var uGradeGrainAmt = 0
     private var uGradeGrainScale = 0
     private var uGradeHaloAmt = 0
     private var uGradeHaloWarmth = 0
     private var uGradeVignette = 0
+    private var uGradeWeaveAmt = 0
     private var uGradeGateMode = 0
 
     @Volatile
@@ -117,11 +129,24 @@ class Super8Renderer(
     @Volatile
     private var isRecording = false
 
-    // Film gate cadence state (drives 18 fps or 24 fps timing identically for preview & encoder)
+    @Volatile
+    private var geomBufferW = RENDER_WIDTH
+    @Volatile
+    private var geomBufferH = RENDER_HEIGHT
+    @Volatile
+    private var geomSensorOrientation = 90
+    @Volatile
+    private var geomDisplayRotation = 0
+    @Volatile
+    private var geomIsFrontCamera = false
+    @Volatile
+    private var geomDirty = true
+    private var lastStRot90 = false
+    private var lastStMirrored = false
+
     private var filmFrameIndex = 0L
     private var lastFilmTickNs = 0L
     private var recordingFrameCount = 0L
-    private var recordingStartPtsNs = 0L
     private var released = false
 
     fun initialize() {
@@ -147,21 +172,6 @@ class Super8Renderer(
     fun updateParams(newParams: Super8Params) {
         params = newParams
     }
-
-    @Volatile
-    private var geomBufferW = RENDER_WIDTH
-    @Volatile
-    private var geomBufferH = RENDER_HEIGHT
-    @Volatile
-    private var geomSensorOrientation = 90
-    @Volatile
-    private var geomDisplayRotation = 0
-    @Volatile
-    private var geomIsFrontCamera = false
-    @Volatile
-    private var geomDirty = true
-    private var lastStRot90 = false
-    private var lastStMirrored = false
 
     fun updateCameraGeometry(
         bufferWidth: Int,
@@ -210,7 +220,6 @@ class Super8Renderer(
             }
             encoderEglSurface = core.createWindowSurface(encoderSurface)
             recordingFrameCount = 0L
-            recordingStartPtsNs = SystemClock.elapsedRealtimeNanos()
             lastFilmTickNs = 0L
             isRecording = true
             onStarted()
@@ -307,15 +316,11 @@ class Super8Renderer(
         val p = params
         val intervalNs = p.fpsMode.frameIntervalNs
 
-        // Enforce authentic Super 8 18 fps or 24 fps cadence:
-        // Only advance the film gate & emit a frame when the film-gate interval elapses!
         val shouldEmitFilmFrame = if (lastFilmTickNs == 0L) {
             true
         } else {
-            // Allow 3ms jitter tolerance so 30fps camera frames lock cleanly to 18fps/24fps
             (nowNs - lastFilmTickNs) >= (intervalNs - 3_000_000L)
         }
-
         if (!shouldEmitFilmFrame) {
             return
         }
@@ -323,21 +328,20 @@ class Super8Renderer(
         lastFilmTickNs = nowNs
         filmFrameIndex++
 
-        // Run Passes 1 & 2 once into shared FBOs
-        renderOffscreenPasses(p)
+        // Render Passes 1A, 1B (into 3-frame ring buffer), 2A, 2B
+        val (prevTex, currTex, nextTex) = renderOffscreenPasses(p)
 
         // Pass 3A -> Live 4:3 Viewfinder
         if (previewEglSurface != EGL14.EGL_NO_SURFACE) {
             core.makeCurrent(previewEglSurface)
-            renderFilmGradePass(p, previewWidth, previewHeight)
+            renderFilmGradePass(p, prevTex, currTex, nextTex, previewWidth, previewHeight)
             core.swapBuffers(previewEglSurface)
         }
 
         // Pass 3B -> Hardware MediaCodec 1440x1080 4:3 Encoder Surface
         if (isRecording && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
             core.makeCurrent(encoderEglSurface)
-            renderFilmGradePass(p, RENDER_WIDTH, RENDER_HEIGHT)
-            // Exact constant frame-rate presentation timestamps for silky-smooth 18 or 24 fps playback
+            renderFilmGradePass(p, prevTex, currTex, nextTex, RENDER_WIDTH, RENDER_HEIGHT)
             val ptsNs = recordingFrameCount * intervalNs
             core.setPresentationTime(encoderEglSurface, ptsNs)
             core.swapBuffers(encoderEglSurface)
@@ -346,40 +350,65 @@ class Super8Renderer(
         }
     }
 
-    private fun renderOffscreenPasses(p: Super8Params) {
+    /**
+     * Runs 2-pass plastic-lens optics into the 3-frame ring buffer and halation on Frame N.
+     * Returns Triple(prevTex [N-1], currTex [N], nextTex [N+1]).
+     */
+    private fun renderOffscreenPasses(p: Super8Params): Triple<Int, Int, Int> {
         val stock = p.stock
-        val weave = p.gateWeaveAmount
 
-        // Organic mechanical Super 8 gate weave (vertical pull-down jitter > horizontal)
-        val t = filmFrameIndex.toDouble()
-        val weaveX = (sin(t * 2.17) * 0.45 + sin(t * 5.73) * 0.55).toFloat() * 0.00075f * weave
-        val weaveY = (sin(t * 3.11 + 1.2) * 0.50 + sin(t * 7.43) * 0.50).toFloat() * 0.00210f * weave
-
-        // --- PASS 1: Optics -> opticsFbo (1440x1080) ---
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, opticsFbo)
+        // --- PASS 1A: Camera OES -> Horizontal Plastic-Lens Blur (opticsTmpFbo 1440x1080) ---
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, opticsTmpFbo)
         GLES30.glViewport(0, 0, RENDER_WIDTH, RENDER_HEIGHT)
-        GLES30.glUseProgram(opticsProgram)
-
+        GLES30.glUseProgram(opticsHProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
-        GLES30.glUniformMatrix4fv(uOptStMatrix, 1, false, stMatrix, 0)
-        GLES30.glUniformMatrix4fv(uOptCropMatrix, 1, false, cropMatrix, 0)
-        GLES30.glUniform2f(uOptTexelSize, 1.0f / RENDER_WIDTH, 1.0f / RENDER_HEIGHT)
-        GLES30.glUniform1f(uOptSoftness, p.lensSoftness)
-        GLES30.glUniform1f(uOptChromatic, stock.chromaticAberration)
-        GLES30.glUniform2f(uOptWeave, weaveX, weaveY)
+        GLES30.glUniformMatrix4fv(uOptHStMatrix, 1, false, stMatrix, 0)
+        GLES30.glUniformMatrix4fv(uOptHCropMatrix, 1, false, cropMatrix, 0)
+        GLES30.glUniform2f(uOptHTexelSize, 1.0f / RENDER_WIDTH, 1.0f / RENDER_HEIGHT)
+        GLES30.glUniform1f(uOptHSoftness, p.lensSoftness)
         drawQuad()
 
-        // --- PASS 2A: Highlight Extract + H-Blur -> haloHFbo (720x540) ---
+        // --- PASS 1B: Vertical Plastic-Lens Blur + Lateral CA -> ringFbos[ringWriteIdx] (Frame N+1) ---
+        val nextSlot = ringWriteIdx
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, ringFbos[nextSlot])
+        GLES30.glViewport(0, 0, RENDER_WIDTH, RENDER_HEIGHT)
+        GLES30.glUseProgram(opticsVProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, opticsTmpTex)
+        GLES30.glUniform2f(uOptVTexelSize, 1.0f / RENDER_WIDTH, 1.0f / RENDER_HEIGHT)
+        GLES30.glUniform1f(uOptVSoftness, p.lensSoftness)
+        GLES30.glUniform1f(uOptVChromatic, stock.chromaticAberration)
+        drawQuad()
+
+        // Warm up all 3 ring slots on the very first frame so startup never flashes black
+        val prevTex: Int
+        val currTex: Int
+        val nextTex: Int
+        if (ringInitializedFrames < 2) {
+            ringInitializedFrames++
+            prevTex = ringTexs[nextSlot]
+            currTex = ringTexs[nextSlot]
+            nextTex = ringTexs[nextSlot]
+        } else {
+            val currSlot = (nextSlot + 2) % 3
+            val prevSlot = (nextSlot + 1) % 3
+            prevTex = ringTexs[prevSlot]
+            currTex = ringTexs[currSlot]
+            nextTex = ringTexs[nextSlot]
+        }
+        ringWriteIdx = (ringWriteIdx + 1) % 3
+
+        // --- PASS 2A: Uncoated Plastic-Lens Veiling Glare & Halation Extract + H-Blur (720x540) ---
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, haloHFbo)
         GLES30.glViewport(0, 0, HALO_WIDTH, HALO_HEIGHT)
         GLES30.glUseProgram(halationHProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, opticsTex)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, currTex)
         GLES30.glUniform2f(uHaloHTexelSize, 1.0f / HALO_WIDTH, 1.0f / HALO_HEIGHT)
         drawQuad()
 
-        // --- PASS 2B: V-Blur -> haloVFbo (720x540) ---
+        // --- PASS 2B: Vertical Wide Gaussian Scatter (720x540) ---
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, haloVFbo)
         GLES30.glViewport(0, 0, HALO_WIDTH, HALO_HEIGHT)
         GLES30.glUseProgram(halationVProgram)
@@ -389,25 +418,41 @@ class Super8Renderer(
         drawQuad()
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        return Triple(prevTex, currTex, nextTex)
     }
 
-    private fun renderFilmGradePass(p: Super8Params, viewportW: Int, viewportH: Int) {
+    private fun renderFilmGradePass(
+        p: Super8Params,
+        prevTex: Int,
+        currTex: Int,
+        nextTex: Int,
+        viewportW: Int,
+        viewportH: Int
+    ) {
         val stock = p.stock
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, viewportW, viewportH)
         GLES30.glUseProgram(filmGradeProgram)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, opticsTex)
-        GLES30.glUniform1i(uGradeOpticsTex, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, currTex)
+        GLES30.glUniform1i(uGradeCurrTex, 0)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, haloVTex)
-        GLES30.glUniform1i(uGradeHaloTex, 1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, prevTex)
+        GLES30.glUniform1i(uGradePrevTex, 1)
 
-        // Subtle mechanical rotary-shutter micro-flicker (±1.8% scaled by weaveAmount)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nextTex)
+        GLES30.glUniform1i(uGradeNextTex, 2)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, haloVTex)
+        GLES30.glUniform1i(uGradeHaloTex, 3)
+
+        // Subtle mechanical rotary-shutter micro-flicker (±2.1% scaled by gateWeaveAmount)
         val t = filmFrameIndex.toDouble()
-        val flicker = 1.0f + (sin(t * 4.37) * 0.5 + sin(t * 11.13) * 0.5).toFloat() * 0.018f * p.gateWeaveAmount
+        val flicker = 1.0f + (sin(t * 4.37) * 0.5 + sin(t * 11.13) * 0.5).toFloat() * 0.021f * p.gateWeaveAmount
         val evGain = 2.0f.pow(p.exposureEv * 0.35f) * flicker
 
         GLES30.glUniform2f(uGradeRes, RENDER_WIDTH.toFloat(), RENDER_HEIGHT.toFloat())
@@ -423,11 +468,13 @@ class Super8Renderer(
         GLES30.glUniform3f(uGradeHighTint, stock.highlightTintR, stock.highlightTintG, stock.highlightTintB)
         GLES30.glUniform1f(uGradeWarmPop, stock.warmPop)
 
+        GLES30.glUniform1f(uGradeSoftness, p.lensSoftness)
         GLES30.glUniform1f(uGradeGrainAmt, p.grainAmount)
         GLES30.glUniform1f(uGradeGrainScale, stock.grainCellScale)
         GLES30.glUniform1f(uGradeHaloAmt, p.halationAmount)
         GLES30.glUniform1f(uGradeHaloWarmth, stock.halationWarmth)
         GLES30.glUniform1f(uGradeVignette, stock.vignetteStrength)
+        GLES30.glUniform1f(uGradeWeaveAmt, p.gateWeaveAmount)
         GLES30.glUniform1i(uGradeGateMode, p.gateMode.shaderValue)
 
         drawQuad()
@@ -435,7 +482,6 @@ class Super8Renderer(
 
     private fun setupQuad() {
         val vertices = floatArrayOf(
-            // X, Y, U, V
             -1f, -1f, 0f, 0f,
              1f, -1f, 1f, 0f,
             -1f,  1f, 0f, 1f,
@@ -463,15 +509,20 @@ class Super8Renderer(
     }
 
     private fun setupShaders() {
-        opticsProgram = buildProgram(Super8Shaders.FULLSCREEN_VERTEX_SHADER, Super8Shaders.OPTICS_FRAGMENT_SHADER)
-        uOptStMatrix = GLES30.glGetUniformLocation(opticsProgram, "uStMatrix")
-        uOptCropMatrix = GLES30.glGetUniformLocation(opticsProgram, "uCropMatrix")
-        uOptTexelSize = GLES30.glGetUniformLocation(opticsProgram, "uTexelSize")
-        uOptSoftness = GLES30.glGetUniformLocation(opticsProgram, "uLensSoftness")
-        uOptChromatic = GLES30.glGetUniformLocation(opticsProgram, "uChromaticAberration")
-        uOptWeave = GLES30.glGetUniformLocation(opticsProgram, "uGateWeaveOffset")
-        GLES30.glUseProgram(opticsProgram)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(opticsProgram, "uCameraTex"), 0)
+        opticsHProgram = buildProgram(Super8Shaders.FULLSCREEN_VERTEX_SHADER, Super8Shaders.OPTICS_H_FRAGMENT_SHADER)
+        uOptHStMatrix = GLES30.glGetUniformLocation(opticsHProgram, "uStMatrix")
+        uOptHCropMatrix = GLES30.glGetUniformLocation(opticsHProgram, "uCropMatrix")
+        uOptHTexelSize = GLES30.glGetUniformLocation(opticsHProgram, "uTexelSize")
+        uOptHSoftness = GLES30.glGetUniformLocation(opticsHProgram, "uLensSoftness")
+        GLES30.glUseProgram(opticsHProgram)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(opticsHProgram, "uCameraTex"), 0)
+
+        opticsVProgram = buildProgram(Super8Shaders.FULLSCREEN_VERTEX_SHADER, Super8Shaders.OPTICS_V_FRAGMENT_SHADER)
+        uOptVTexelSize = GLES30.glGetUniformLocation(opticsVProgram, "uTexelSize")
+        uOptVSoftness = GLES30.glGetUniformLocation(opticsVProgram, "uLensSoftness")
+        uOptVChromatic = GLES30.glGetUniformLocation(opticsVProgram, "uChromaticAberration")
+        GLES30.glUseProgram(opticsVProgram)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(opticsVProgram, "uHorizOpticsTex"), 0)
 
         halationHProgram = buildProgram(Super8Shaders.FULLSCREEN_VERTEX_SHADER, Super8Shaders.HALATION_EXTRACT_H_SHADER)
         uHaloHTexelSize = GLES30.glGetUniformLocation(halationHProgram, "uTexelSize")
@@ -484,7 +535,9 @@ class Super8Renderer(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(halationVProgram, "uHorizTex"), 0)
 
         filmGradeProgram = buildProgram(Super8Shaders.FULLSCREEN_VERTEX_SHADER, Super8Shaders.FILM_GRADE_FRAGMENT_SHADER)
-        uGradeOpticsTex = GLES30.glGetUniformLocation(filmGradeProgram, "uOpticsTex")
+        uGradeCurrTex = GLES30.glGetUniformLocation(filmGradeProgram, "uCurrTex")
+        uGradePrevTex = GLES30.glGetUniformLocation(filmGradeProgram, "uPrevTex")
+        uGradeNextTex = GLES30.glGetUniformLocation(filmGradeProgram, "uNextTex")
         uGradeHaloTex = GLES30.glGetUniformLocation(filmGradeProgram, "uHalationTex")
         uGradeRes = GLES30.glGetUniformLocation(filmGradeProgram, "uResolution")
         uGradeFrameIdx = GLES30.glGetUniformLocation(filmGradeProgram, "uFilmFrameIndex")
@@ -497,23 +550,34 @@ class Super8Renderer(
         uGradeMidTint = GLES30.glGetUniformLocation(filmGradeProgram, "uMidtoneTint")
         uGradeHighTint = GLES30.glGetUniformLocation(filmGradeProgram, "uHighlightTint")
         uGradeWarmPop = GLES30.glGetUniformLocation(filmGradeProgram, "uWarmPop")
+        uGradeSoftness = GLES30.glGetUniformLocation(filmGradeProgram, "uLensSoftness")
         uGradeGrainAmt = GLES30.glGetUniformLocation(filmGradeProgram, "uGrainAmount")
         uGradeGrainScale = GLES30.glGetUniformLocation(filmGradeProgram, "uGrainCellScale")
         uGradeHaloAmt = GLES30.glGetUniformLocation(filmGradeProgram, "uHalationAmount")
         uGradeHaloWarmth = GLES30.glGetUniformLocation(filmGradeProgram, "uHalationWarmth")
         uGradeVignette = GLES30.glGetUniformLocation(filmGradeProgram, "uVignetteStrength")
+        uGradeWeaveAmt = GLES30.glGetUniformLocation(filmGradeProgram, "uGateWeaveAmount")
         uGradeGateMode = GLES30.glGetUniformLocation(filmGradeProgram, "uGateMode")
     }
 
     private fun setupFramebuffers() {
-        val (f1, t1) = createFbo(RENDER_WIDTH, RENDER_HEIGHT)
-        opticsFbo = f1; opticsTex = t1
+        val (tmpF, tmpT) = createFbo(RENDER_WIDTH, RENDER_HEIGHT)
+        opticsTmpFbo = tmpF
+        opticsTmpTex = tmpT
+
+        for (i in 0 until 3) {
+            val (f, t) = createFbo(RENDER_WIDTH, RENDER_HEIGHT)
+            ringFbos[i] = f
+            ringTexs[i] = t
+        }
 
         val (f2, t2) = createFbo(HALO_WIDTH, HALO_HEIGHT)
-        haloHFbo = f2; haloHTex = t2
+        haloHFbo = f2
+        haloHTex = t2
 
         val (f3, t3) = createFbo(HALO_WIDTH, HALO_HEIGHT)
-        haloVFbo = f3; haloVTex = t3
+        haloVFbo = f3
+        haloVTex = t3
     }
 
     private fun createFbo(width: Int, height: Int): Pair<Int, Int> {

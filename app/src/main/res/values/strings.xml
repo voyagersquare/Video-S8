@@ -9,8 +9,9 @@
     <string name="audio_mic">MIC</string>
     <string name="audio_vintage">TRAKA</string>
     <string name="stock_k76">K40 \'76</string>
-    <string name="stock_v50d">50D ZLATNI</string>
+    <string name="stock_v50d">50D</string>
     <string name="stock_v200ny">200T NY</string>
+    <string name="stock_v500t">500T</string>
     <string name="tune_optics">OPTIKA &amp; FILM</string>
     <string name="label_grain">Zrno filma</string>
     <string name="label_softness">Mekoća leće</string>

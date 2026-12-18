@@ -7,8 +7,8 @@ import org.junit.Test
 class FilmStockTest {
 
     @Test
-    fun allThreeCalibratedStocksHaveValidPhysicalRanges() {
-        assertEquals(3, FilmStock.entries.size)
+    fun allFourCalibratedStocksHaveValidPhysicalRanges() {
+        assertEquals(4, FilmStock.entries.size)
         for (stock in FilmStock.entries) {
             assertTrue("${stock.name} blackFloor must be < whiteCeiling", stock.blackFloor < stock.whiteCeiling)
             assertTrue("${stock.name} grainCellScale must be > 1px for clumped dye clouds", stock.grainCellScale > 1.2f)

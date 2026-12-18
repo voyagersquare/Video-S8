@@ -2,10 +2,11 @@ package com.voyagersquare.videos8.model
 
 /**
  * Calibrated Super 8 film stock profiles derived from quantitative analysis
- * of authentic Super 8 reference frames:
- * - KODACHROME_76: 1976 New York reversal look (lifted blue-slate shadows, vivid yellows/reds, vintage zoom softness)
+ * of authentic Super 8 reference frames & videos:
+ * - KODACHROME_76: 1976 New York reversal (lifted blue-slate shadows, vivid yellows/reds, vintage plastic-zoom softness)
  * - VISION3_50D: Warm golden daylight negative (amber earth shadows, soft ivory highlight roll-off, rich tactile grain)
- * - VISION3_NY: Modern urban Super 8 negative (deep olive-neutral blacks, warm skin/brick-red mids, strong red halation)
+ * - VISION3_NY: Modern urban Super 8 200T/50D negative (deep olive-neutral blacks, warm skin/brick-red mids, warm halation)
+ * - VISION3_500T: Kodak Vision3 500T/7219 (dreamy misty veiling glare, cool cyan-teal shadows, warm ochre highlights, chunky ISO 500 grain)
  */
 enum class FilmStock(
     val id: Int,
@@ -55,19 +56,19 @@ enum class FilmStock(
         highlightTintB = 0.90f,
         warmPop = 0.34f,
         grainCellScale = 1.85f,
-        defaultGrain = 0.56f,
-        defaultSoftness = 0.64f,
-        defaultHalation = 0.54f,
+        defaultGrain = 0.60f,
+        defaultSoftness = 0.72f,
+        defaultHalation = 0.58f,
         halationWarmth = 0.45f,
-        chromaticAberration = 0.68f,
-        vignetteStrength = 0.34f,
-        defaultWeave = 0.55f
+        chromaticAberration = 0.78f,
+        vignetteStrength = 0.36f,
+        defaultWeave = 0.62f
     ),
     VISION3_50D(
         id = 1,
         code = "50D",
         displayName = "Vision3 50D",
-        subtitle = "Zlatni dnevni negativ • Kremasti highlightsi, bogato zrno",
+        subtitle = "Zlatni dnevni negativ • Kremasti highlightsi, zrno",
         blackFloor = 0.042f,
         whiteCeiling = 0.89f,
         contrast = 1.10f,
@@ -82,14 +83,14 @@ enum class FilmStock(
         highlightTintG = 1.01f,
         highlightTintB = 0.94f,
         warmPop = 0.18f,
-        grainCellScale = 1.65f,
+        grainCellScale = 1.68f,
         defaultGrain = 0.72f,
-        defaultSoftness = 0.48f,
-        defaultHalation = 0.62f,
+        defaultSoftness = 0.62f,
+        defaultHalation = 0.64f,
         halationWarmth = 0.82f,
-        chromaticAberration = 0.48f,
-        vignetteStrength = 0.28f,
-        defaultWeave = 0.48f
+        chromaticAberration = 0.62f,
+        vignetteStrength = 0.30f,
+        defaultWeave = 0.58f
     ),
     VISION3_NY(
         id = 2,
@@ -110,14 +111,42 @@ enum class FilmStock(
         highlightTintG = 1.01f,
         highlightTintB = 0.95f,
         warmPop = 0.22f,
-        grainCellScale = 2.05f,
-        defaultGrain = 0.64f,
-        defaultSoftness = 0.56f,
-        defaultHalation = 0.68f,
+        grainCellScale = 2.02f,
+        defaultGrain = 0.66f,
+        defaultSoftness = 0.68f,
+        defaultHalation = 0.70f,
         halationWarmth = 0.90f,
-        chromaticAberration = 0.52f,
-        vignetteStrength = 0.30f,
-        defaultWeave = 0.52f
+        chromaticAberration = 0.66f,
+        vignetteStrength = 0.32f,
+        defaultWeave = 0.60f
+    ),
+    VISION3_500T(
+        id = 3,
+        code = "500T",
+        displayName = "Vision3 500T",
+        subtitle = "500T/7219 • Meka plastična optika, cijan sjene, veo",
+        blackFloor = 0.048f,
+        whiteCeiling = 0.84f,
+        contrast = 1.04f,
+        saturation = 0.96f,
+        shadowTintR = 0.85f,
+        shadowTintG = 1.01f,
+        shadowTintB = 1.07f,
+        midtoneTintR = 0.96f,
+        midtoneTintG = 1.01f,
+        midtoneTintB = 1.02f,
+        highlightTintR = 1.05f,
+        highlightTintG = 1.00f,
+        highlightTintB = 0.92f,
+        warmPop = 0.20f,
+        grainCellScale = 2.22f,
+        defaultGrain = 0.78f,
+        defaultSoftness = 0.80f,
+        defaultHalation = 0.76f,
+        halationWarmth = 0.62f,
+        chromaticAberration = 0.82f,
+        vignetteStrength = 0.38f,
+        defaultWeave = 0.72f
     )
 }
 
@@ -144,14 +173,14 @@ enum class AudioMode(val label: String) {
  * Immutable snapshot of active Super 8 look & mechanical parameters passed to GPU shaders.
  */
 data class Super8Params(
-    val stock: FilmStock = FilmStock.KODACHROME_76,
+    val stock: FilmStock = FilmStock.VISION3_500T,
     val fpsMode: FrameRateMode = FrameRateMode.FPS_18,
     val gateMode: GateFrameMode = GateFrameMode.SUPER8_OVERSCAN,
     val audioMode: AudioMode = AudioMode.VINTAGE_STRIPE,
-    val grainAmount: Float = FilmStock.KODACHROME_76.defaultGrain,
-    val lensSoftness: Float = FilmStock.KODACHROME_76.defaultSoftness,
-    val halationAmount: Float = FilmStock.KODACHROME_76.defaultHalation,
-    val gateWeaveAmount: Float = FilmStock.KODACHROME_76.defaultWeave,
+    val grainAmount: Float = FilmStock.VISION3_500T.defaultGrain,
+    val lensSoftness: Float = FilmStock.VISION3_500T.defaultSoftness,
+    val halationAmount: Float = FilmStock.VISION3_500T.defaultHalation,
+    val gateWeaveAmount: Float = FilmStock.VISION3_500T.defaultWeave,
     val exposureEv: Float = 0.0f
 ) {
     companion object {
