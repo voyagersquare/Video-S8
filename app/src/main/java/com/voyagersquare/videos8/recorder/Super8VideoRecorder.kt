@@ -56,8 +56,13 @@ class Super8VideoRecorder(private val context: Context) {
     private val muxerLock = Any()
 
     private val running = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
     private var videoDrainThread: Thread? = null
     private var audioThread: Thread? = null
+
+    fun setPaused(isPaused: Boolean) {
+        paused.set(isPaused)
+    }
 
     fun start(params: Super8Params): Surface {
         recordAudioEnabled = params.audioMode != AudioMode.SILENT
@@ -125,6 +130,7 @@ class Super8VideoRecorder(private val context: Context) {
             setupAudio(params)
         }
 
+        paused.set(false)
         running.set(true)
 
         videoDrainThread = Thread({ drainVideoLoop() }, "Super8-VideoDrain").apply { start() }
@@ -178,6 +184,7 @@ class Super8VideoRecorder(private val context: Context) {
      * and publishes it into MediaStore. Returns the saved video Uri (or null on failure).
      */
     fun stop(): Uri? {
+        paused.set(false)
         if (!running.getAndSet(false)) {
             return outputUri
         }
@@ -340,31 +347,35 @@ class Super8VideoRecorder(private val context: Context) {
         var eosQueued = false
 
         while (true) {
-            // Feed PCM input into AAC encoder
+            // Feed PCM input into AAC encoder (while paused, drain AudioRecord silently so PTS freezes in lockstep with video)
             if (!eosQueued) {
-                val inIdx = try {
-                    codec.dequeueInputBuffer(5_000)
-                } catch (_: Exception) {
-                    -1
-                }
-                if (inIdx >= 0) {
-                    val inBuf = codec.getInputBuffer(inIdx)
-                    if (running.get() && inBuf != null) {
-                        val read = recorder.read(pcmChunk, 0, minOf(pcmChunk.size, inBuf.capacity()))
-                        if (read > 0) {
-                            vintageDsp?.processInPlace(pcmChunk, read)
-                            inBuf.clear()
-                            inBuf.put(pcmChunk, 0, read)
-                            val ptsUs = (totalSamplesRead * 1_000_000L) / AUDIO_SAMPLE_RATE
-                            totalSamplesRead += read / 2
-                            codec.queueInputBuffer(inIdx, 0, read, ptsUs, 0)
+                if (running.get() && paused.get()) {
+                    recorder.read(pcmChunk, 0, pcmChunk.size)
+                } else {
+                    val inIdx = try {
+                        codec.dequeueInputBuffer(5_000)
+                    } catch (_: Exception) {
+                        -1
+                    }
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (running.get() && inBuf != null) {
+                            val read = recorder.read(pcmChunk, 0, minOf(pcmChunk.size, inBuf.capacity()))
+                            if (read > 0 && !paused.get()) {
+                                vintageDsp?.processInPlace(pcmChunk, read)
+                                inBuf.clear()
+                                inBuf.put(pcmChunk, 0, read)
+                                val ptsUs = (totalSamplesRead * 1_000_000L) / AUDIO_SAMPLE_RATE
+                                totalSamplesRead += read / 2
+                                codec.queueInputBuffer(inIdx, 0, read, ptsUs, 0)
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0, 0)
+                            }
                         } else {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0, 0)
+                            val ptsUs = (totalSamplesRead * 1_000_000L) / AUDIO_SAMPLE_RATE
+                            codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            eosQueued = true
                         }
-                    } else {
-                        val ptsUs = (totalSamplesRead * 1_000_000L) / AUDIO_SAMPLE_RATE
-                        codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        eosQueued = true
                     }
                 }
             }

@@ -661,7 +661,7 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- Import & Convert Existing Gallery Video to Super 8 -->
+        <!-- Import & Convert Existing Gallery Video to Super 8 (visible when idle) -->
         <ImageButton
             android:id="@+id/btnImportVideo"
             android:layout_width="46dp"
@@ -671,6 +671,21 @@
             android:contentDescription="Uvezi video iz Galerije"
             android:padding="10dp"
             android:src="@drawable/ic_import_video"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toEndOf="@id/btnGallery"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- Pause / Resume Active Recording (appears right beside shutter while recording) -->
+        <ImageButton
+            android:id="@+id/btnPauseResume"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_pill_active"
+            android:contentDescription="Pauziraj ili nastavi snimanje"
+            android:padding="10dp"
+            android:src="@drawable/ic_pause"
+            android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toEndOf="@id/btnGallery"
             app:layout_constraintTop_toTopOf="parent" />

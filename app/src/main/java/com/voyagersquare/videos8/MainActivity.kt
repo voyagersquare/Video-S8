@@ -64,7 +64,10 @@ class MainActivity : AppCompatActivity() {
         set(value) { Super8SessionState.params = value }
 
     private var isRecording = false
+    private var isRecordingPaused = false
     private var isTransitioningRecord = false
+    private var activeRecordingStartMs = 0L
+    private var accumulatedActiveMs = 0L
     private var focalBounds = com.voyagersquare.videos8.camera.Super8FocalRange.computeBounds(
         baseEqMm = com.voyagersquare.videos8.camera.Super8FocalRange.DEFAULT_MAIN_LENS_EQ_MM,
         hwMinZoom = 1.0f,
@@ -82,17 +85,32 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!isRecording) return
             val frames = recordedFrames.get()
-            val fps = params.fpsMode.fps.coerceAtLeast(1)
-            val totalSeconds = frames / fps
+            val activeMs = if (isRecordingPaused) {
+                accumulatedActiveMs
+            } else {
+                accumulatedActiveMs + (android.os.SystemClock.elapsedRealtime() - activeRecordingStartMs).coerceAtLeast(0L)
+            }
+            val totalSeconds = activeMs / 1000L
             val mins = totalSeconds / 60
             val secs = totalSeconds % 60
-            binding.tvTimecode.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            val baseTime = String.format(Locale.US, "%02d:%02d", mins, secs)
+            binding.tvTimecode.text = if (isRecordingPaused) "$baseTime PAUZA" else baseTime
+            binding.tvTimecode.setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (isRecordingPaused) R.color.s8_amber else R.color.s8_text_primary
+                )
+            )
 
             val remainingFt = ((Super8SessionState.cartridgeRemainingFrames - frames).coerceAtLeast(0L)) / 72.0
             binding.tvCartridgeFt.text = String.format(Locale.US, "%.1f FT", remainingFt)
 
-            tallyBlinkOn = !tallyBlinkOn
-            binding.viewTallyDot.visibility = if (tallyBlinkOn) View.VISIBLE else View.INVISIBLE
+            if (isRecordingPaused) {
+                binding.viewTallyDot.visibility = View.INVISIBLE
+            } else {
+                tallyBlinkOn = !tallyBlinkOn
+                binding.viewTallyDot.visibility = if (tallyBlinkOn) View.VISIBLE else View.INVISIBLE
+            }
             mainHandler.postDelayed(this, 350L)
         }
     }
@@ -470,7 +488,7 @@ class MainActivity : AppCompatActivity() {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val enabled = !params.motorSoundEnabled
             params = params.copy(motorSoundEnabled = enabled)
-            if (isRecording) {
+            if (isRecording && !isRecordingPaused) {
                 if (enabled) motorSoundPlayer.start(params.fpsMode.fps) else motorSoundPlayer.stop()
             }
             syncUiToParams()
@@ -498,6 +516,13 @@ class MainActivity : AppCompatActivity() {
             if (isRecording || isExporting) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             importVideoLauncher.launch(arrayOf("video/*"))
+        }
+
+        // Pause / Resume Active Super 8 Recording (in-camera splicing on the same reel!)
+        binding.btnPauseResume.setOnClickListener {
+            if (!isRecording || isTransitioningRecord) return@setOnClickListener
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            togglePauseResumeRecording()
         }
 
         binding.btnCancelExport.setOnClickListener {
@@ -709,9 +734,13 @@ class MainActivity : AppCompatActivity() {
         try {
             val encoderSurface = videoRecorder.start(params)
             recordedFrames.set(0L)
+            accumulatedActiveMs = 0L
+            isRecordingPaused = false
             renderer.startRecordingToSurface(encoderSurface) {
                 mainHandler.post {
                     isRecording = true
+                    isRecordingPaused = false
+                    activeRecordingStartMs = android.os.SystemClock.elapsedRealtime()
                     isTransitioningRecord = false
                     updateRecordButtonUi(true)
                     if (params.motorSoundEnabled) {
@@ -728,10 +757,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun togglePauseResumeRecording() {
+        if (!isRecording || isTransitioningRecord) return
+        if (!isRecordingPaused) {
+            // Pause recording: freeze active timeline, silence motor whirr, keep viewfinder live
+            accumulatedActiveMs += (android.os.SystemClock.elapsedRealtime() - activeRecordingStartMs).coerceAtLeast(0L)
+            isRecordingPaused = true
+            renderer.setRecordingPaused(true)
+            videoRecorder.setPaused(true)
+            motorSoundPlayer.stop()
+        } else {
+            // Resume recording cleanly onto the exact same Super 8 reel
+            activeRecordingStartMs = android.os.SystemClock.elapsedRealtime()
+            isRecordingPaused = false
+            videoRecorder.setPaused(false)
+            renderer.setRecordingPaused(false)
+            if (params.motorSoundEnabled) {
+                motorSoundPlayer.start(params.fpsMode.fps)
+            }
+        }
+        updatePauseButtonUi()
+        mainHandler.removeCallbacks(recordingUiTicker)
+        mainHandler.post(recordingUiTicker)
+    }
+
+    private fun updatePauseButtonUi() {
+        binding.btnPauseResume.setImageResource(
+            if (isRecordingPaused) R.drawable.ic_resume else R.drawable.ic_pause
+        )
+        binding.btnPauseResume.setBackgroundResource(
+            if (isRecordingPaused) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive
+        )
+    }
+
     private fun stopRecordingInternal() {
         if (!isRecording || isTransitioningRecord) return
         isTransitioningRecord = true
         isRecording = false
+        isRecordingPaused = false
+        accumulatedActiveMs = 0L
         motorSoundPlayer.stop()
         mainHandler.removeCallbacks(recordingUiTicker)
         updateRecordButtonUi(false)
@@ -771,9 +835,14 @@ class MainActivity : AppCompatActivity() {
         core.layoutParams = lp
         core.setBackgroundResource(if (recording) R.drawable.bg_rec_dot_active else R.drawable.bg_rec_dot_idle)
 
-        if (!recording) {
+        binding.btnImportVideo.visibility = if (recording) View.GONE else View.VISIBLE
+        binding.btnPauseResume.visibility = if (recording) View.VISIBLE else View.GONE
+        if (recording) {
+            updatePauseButtonUi()
+        } else {
             binding.viewTallyDot.visibility = View.INVISIBLE
             binding.tvTimecode.text = "00:00"
+            binding.tvTimecode.setTextColor(ContextCompat.getColor(this, R.color.s8_text_primary))
         }
 
         val alpha = if (recording) 0.45f else 1.0f

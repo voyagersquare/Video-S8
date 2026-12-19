@@ -129,6 +129,8 @@ class Super8Renderer(
 
     @Volatile
     private var isRecording = false
+    @Volatile
+    private var isPaused = false
 
     @Volatile
     private var geomBufferW = RENDER_WIDTH
@@ -149,6 +151,8 @@ class Super8Renderer(
     private var filmFrameIndex = 0L
     private var recordingFrameCount = 0L
     private var recordingStartNs = 0L
+    private var pauseStartedNs = 0L
+    private var totalPausedNs = 0L
     private var lastEncodedPtsNs = -1L
     private var released = false
 
@@ -224,16 +228,40 @@ class Super8Renderer(
             encoderEglSurface = core.createWindowSurface(encoderSurface)
             recordingFrameCount = 0L
             recordingStartNs = 0L
+            pauseStartedNs = 0L
+            totalPausedNs = 0L
             lastEncodedPtsNs = -1L
+            isPaused = false
             filmGateCadence.reset()
             isRecording = true
             onStarted()
         }
     }
 
+    fun setRecordingPaused(paused: Boolean) {
+        glHandler.post {
+            if (!isRecording || isPaused == paused) return@post
+            val nowNs = SystemClock.elapsedRealtimeNanos()
+            if (paused) {
+                isPaused = true
+                pauseStartedNs = nowNs
+            } else {
+                if (pauseStartedNs > 0L) {
+                    totalPausedNs += (nowNs - pauseStartedNs).coerceAtLeast(0L)
+                    pauseStartedNs = 0L
+                }
+                isPaused = false
+                filmGateCadence.reset()
+            }
+        }
+    }
+
     fun stopRecordingSurface(onStopped: () -> Unit) {
         glHandler.post {
             isRecording = false
+            isPaused = false
+            pauseStartedNs = 0L
+            totalPausedNs = 0L
             val core = eglCore
             if (core != null && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
                 core.makeCurrent(dummySurface)
@@ -336,15 +364,16 @@ class Super8Renderer(
             core.swapBuffers(previewEglSurface)
         }
 
-        // Pass 3B -> Hardware MediaCodec 1440x1080 4:3 Encoder Surface
-        if (isRecording && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
+        // Pass 3B -> Hardware MediaCodec 1440x1080 4:3 Encoder Surface (skipped cleanly while paused)
+        if (isRecording && !isPaused && encoderEglSurface != EGL14.EGL_NO_SURFACE) {
             core.makeCurrent(encoderEglSurface)
             renderFilmGradePass(p, prevTex, currTex, nextTex, RENDER_WIDTH, RENDER_HEIGHT)
             if (recordingStartNs == 0L) {
                 recordingStartNs = nowNs
+                totalPausedNs = 0L
             }
-            val elapsedNs = (nowNs - recordingStartNs).coerceAtLeast(0L)
-            val ptsNs = if (recordingFrameCount == 0L) 0L else maxOf(elapsedNs, lastEncodedPtsNs + 1_000_000L)
+            val activeElapsedNs = (nowNs - recordingStartNs - totalPausedNs).coerceAtLeast(0L)
+            val ptsNs = if (recordingFrameCount == 0L) 0L else maxOf(activeElapsedNs, lastEncodedPtsNs + 16_000_000L)
             lastEncodedPtsNs = ptsNs
             core.setPresentationTime(encoderEglSurface, ptsNs)
             core.swapBuffers(encoderEglSurface)
